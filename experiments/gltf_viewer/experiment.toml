@@ -1,0 +1,26 @@
+[scene]
+name = "gltf_viewer"
+resolution = [960, 540]
+
+[scene.camera]
+mode = "orbit"
+pos = [2.9, 2.0, 4.0]
+target = [0.0, 0.0, 0.0]
+fov = 43.0
+near = 0.05
+far = 200.0
+
+[meshes]
+cube = { path = "cube.gltf" }
+
+[[pass]]
+name = "draw_mesh"
+type = "graphics"
+vertex = "mesh.vert"
+fragment = "mesh.frag"
+mesh = "cube"
+depth = true
+cull = "back"
+clear_color = [0.045, 0.055, 0.08, 1.0]
+outputs = ["final"]
+params = { light_dir = [0.5, 1.0, 0.6], roughness = 0.4 }

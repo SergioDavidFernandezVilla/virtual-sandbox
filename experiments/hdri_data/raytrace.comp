@@ -1,0 +1,130 @@
+#version 450
+
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D hdr_out;
+layout(set = 0, binding = 1) uniform sampler2D env_map;
+layout(set = 0, binding = 2) uniform sampler2D albedo;
+
+struct Sphere { vec4 pos_radius; vec4 color_metallic; };
+layout(std430, set = 0, binding = 3) readonly buffer SphereData { Sphere data[]; } spheres;
+
+layout(std140, set = 0, binding = 4) uniform Camera {
+    mat4 view;
+    mat4 proj;
+    mat4 view_proj;
+    mat4 inv_view_proj;
+    vec4 position_fov;
+    vec4 forward_near;
+} camera;
+
+layout(std140, set = 0, binding = 5) uniform Params {
+    float env_intensity;
+    float roughness;
+} controls;
+
+layout(push_constant) uniform Globals {
+    uvec2 resolution;
+    float time;
+    float delta_time;
+    uint frame;
+    uint _pad0, _pad1, _pad2;
+} globals;
+
+const float miss = 120.0;
+const vec3 key = vec3(0.453, 0.672, 0.586);
+
+vec3 environment(vec3 direction, float blur) {
+    direction = normalize(direction);
+    vec2 uv = vec2(atan(direction.z, direction.x) * 0.15915494 + 0.5,
+                   acos(clamp(direction.y, -1.0, 1.0)) * 0.31830989);
+    float lod = clamp(blur, 0.0, 1.0) * float(max(textureQueryLevels(env_map) - 1, 0));
+    return textureLod(env_map, uv, lod).rgb * max(controls.env_intensity, 0.0);
+}
+
+float intersectSphere(vec3 origin, vec3 direction, vec4 sphere) {
+    vec3 local = origin - sphere.xyz;
+    float halfB = dot(local, direction);
+    float discriminant = halfB * halfB - dot(local, local) + sphere.w * sphere.w;
+    if (discriminant < 0.0)
+        return miss;
+    float root = sqrt(discriminant);
+    float nearHit = -halfB - root;
+    float farHit = -halfB + root;
+    return nearHit > 0.001 ? nearHit : (farHit > 0.001 ? farHit : miss);
+}
+
+float trace(vec3 origin, vec3 direction, out int sphereId) {
+    float nearest = miss;
+    sphereId = -1;
+    if (direction.y < -0.0001) {
+        float plane = -origin.y / direction.y;
+        if (plane > 0.001)
+            nearest = min(plane, nearest);
+    }
+    for (int i = 0; i < spheres.data.length(); ++i) {
+        float hit = intersectSphere(origin, direction, spheres.data[i].pos_radius);
+        if (hit < nearest) {
+            nearest = hit;
+            sphereId = i;
+        }
+    }
+    return nearest;
+}
+
+vec3 render(vec3 origin, vec3 ray) {
+    int id;
+    float hit = trace(origin, ray, id);
+    vec3 sky = environment(ray, 0.06);
+    if (hit >= miss)
+        return sky;
+
+    vec3 point = origin + ray * hit;
+    vec3 normal = vec3(0.0, 1.0, 0.0);
+    vec3 base = vec3(0.0);
+    float metallic = 0.0;
+    float blur = clamp(controls.roughness, 0.03, 1.0);
+    if (id < 0) {
+        vec2 uv = point.xz * 0.62;
+        float lod = clamp(log2(max(1.0, hit * 0.7)), 0.0, 6.0);
+        base = textureLod(albedo, uv, lod).rgb;
+        blur = max(blur, 0.42);
+    } else {
+        Sphere sphere = spheres.data[id];
+        normal = normalize(point - sphere.pos_radius.xyz);
+        base = sphere.color_metallic.rgb;
+        metallic = sphere.color_metallic.a;
+    }
+
+    int obstruction;
+    float blocked = trace(point + normal * 0.003, normalize(key), obstruction);
+    float direct = max(0.0, dot(normal, normalize(key))) * (blocked < miss ? 0.24 : 1.0);
+    vec3 diffuse = environment(normal, 0.85) * 0.62 + direct * vec3(1.2, 0.94, 0.70);
+    vec3 f0 = mix(vec3(0.045), base, metallic);
+    vec3 fresnel = f0 + (vec3(1.0) - f0) * pow(1.0 - max(0.0, dot(normal, -ray)), 5.0);
+    vec3 reflectionRay = reflect(ray, normal);
+    vec3 reflection = environment(reflectionRay, blur);
+    int reflectedId;
+    float reflected = trace(point + normal * 0.005, reflectionRay, reflectedId);
+    if (reflected < miss) {
+        vec3 p = point + normal * 0.005 + reflectionRay * reflected;
+        if (reflectedId < 0)
+            reflection = textureLod(albedo, p.xz * 0.62, 2.0 + blur * 3.0).rgb * 0.72;
+        else
+            reflection = spheres.data[reflectedId].color_metallic.rgb * 0.72;
+    }
+    vec3 surface = (1.0 - metallic) * base * diffuse * (1.0 - fresnel) + reflection * fresnel;
+    float fog = 1.0 - exp(-hit * hit * 0.0016);
+    return mix(surface, sky, fog);
+}
+
+void main() {
+    uvec2 pixel = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(pixel, globals.resolution)))
+        return;
+
+    vec2 ndc = (vec2(pixel) + 0.5) / vec2(globals.resolution) * 2.0 - 1.0;
+    vec4 nearPoint = camera.inv_view_proj * vec4(ndc, 1.0, 1.0);
+    vec3 origin = camera.position_fov.xyz;
+    vec3 ray = normalize(nearPoint.xyz / nearPoint.w - origin);
+    imageStore(hdr_out, ivec2(pixel), vec4(render(origin, ray), 1.0));
+}

@@ -1,0 +1,35 @@
+[scene]
+name = "hdri_data"
+resolution = [960, 540]
+
+[scene.camera]
+mode = "orbit"
+pos = [4.0, 2.8, 7.7]
+target = [0.15, 0.88, 0.05]
+fov = 38.0
+
+[textures]
+albedo = { path = "assets/albedo.png" }
+env_map = { path = "assets/studio.hdr" }
+
+[buffers]
+spheres = { init_file = "assets/spheres.bin", stride = 32 }
+
+[resources]
+hdr_out = { format = "rgba16f" }
+
+[[pass]]
+name = "raytrace_hdri"
+type = "compute"
+shader = "raytrace.comp"
+inputs = ["spheres", "albedo", "env_map"]
+outputs = ["hdr_out"]
+params = { env_intensity = 0.84, roughness = 0.27 }
+
+[[pass]]
+name = "tonemap"
+type = "compute"
+shader = "tonemap.comp"
+inputs = ["hdr_out"]
+outputs = ["final"]
+params = { exposure = 1.07 }

@@ -1,0 +1,41 @@
+[scene]
+name = "gpu_sim"
+resolution = [960, 540]
+
+[buffers]
+particles = { count = 65536, stride = 32, init = "zero" }
+
+[resources]
+trail = { format = "rgba16f", scale = 1.0, ping_pong = true }
+
+[[pass]]
+name = "init_particles"
+type = "compute"
+once = true
+shader = "init_particles.comp"
+dispatch = "buffer:particles"
+outputs = ["particles"]
+
+[[pass]]
+name = "advance_particles"
+type = "compute"
+shader = "advance_particles.comp"
+dispatch = "buffer:particles"
+inputs = ["particles"]
+outputs = ["particles"]
+params = { speed = 1.0 }
+
+[[pass]]
+name = "update_particles"
+type = "compute"
+shader = "update_particles.comp"
+inputs = ["particles", "trail"]
+outputs = ["trail"]
+params = { decay = 0.92 }
+
+[[pass]]
+name = "tonemap"
+type = "compute"
+shader = "tonemap.comp"
+inputs = ["trail"]
+outputs = ["final"]
