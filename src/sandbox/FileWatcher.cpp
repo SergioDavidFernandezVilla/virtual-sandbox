@@ -1,0 +1,36 @@
+#include "sandbox/FileWatcher.hpp"
+
+namespace vsb {
+FileWatcher::Stamp FileWatcher::stamp(const std::filesystem::path& path) {
+    std::error_code error;
+    const auto time = std::filesystem::last_write_time(path, error);
+    if (error)
+        return {};
+    const auto bytes = std::filesystem::file_size(path, error);
+    return {time, error ? 0 : bytes, true};
+}
+
+void FileWatcher::watch(const std::vector<std::filesystem::path>& paths) {
+    std::map<std::filesystem::path, Stamp> updated;
+    for (const auto& path : paths) {
+        const auto old = paths_.find(path);
+        updated.try_emplace(path, old == paths_.end() ? stamp(path) : old->second);
+    }
+    paths_.swap(updated);
+    next_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+}
+
+bool FileWatcher::changed() {
+    const auto now = std::chrono::steady_clock::now();
+    if (now < next_)
+        return false;
+    next_ = now + std::chrono::milliseconds(200);
+    bool dirty = false;
+    for (auto& [path, previous] : paths_) {
+        const auto current = stamp(path);
+        dirty |= previous != current;
+        previous = current;
+    }
+    return dirty;
+}
+}

@@ -1,0 +1,205 @@
+#include "sandbox/GpuResources.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace vsb {
+GpuImage allocateImage(const VulkanContext& gpu, DeletionQueue& cleanup, VkExtent2D extent,
+    VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, std::uint32_t levels) {
+    VkImageFormatProperties limits{};
+    VK_CHECK(vkGetPhysicalDeviceImageFormatProperties(gpu.physical, format, VK_IMAGE_TYPE_2D,
+        VK_IMAGE_TILING_OPTIMAL, usage, 0, &limits));
+    if (extent.width > limits.maxExtent.width || extent.height > limits.maxExtent.height || levels > limits.maxMipLevels)
+        throw std::runtime_error("Image extent exceeds format limits");
+
+    GpuImage image;
+    image.extent = extent;
+    image.format = format;
+    image.aspect = aspect;
+
+    VkImageCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    info.imageType = VK_IMAGE_TYPE_2D;
+    info.format = format;
+    info.extent = {extent.width, extent.height, 1};
+    info.mipLevels = levels;
+    info.arrayLayers = 1;
+    info.samples = VK_SAMPLE_COUNT_1_BIT;
+    info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    info.usage = usage;
+    VmaAllocationCreateInfo memory{};
+    memory.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    VmaAllocation allocation = nullptr;
+    VK_CHECK(vmaCreateImage(gpu.allocator, &info, &memory, &image.image, &allocation, nullptr));
+    cleanup.push([allocator = gpu.allocator, handle = image.image, allocation] {
+        vmaDestroyImage(allocator, handle, allocation);
+    });
+
+    VkImageViewCreateInfo view{};
+    view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    view.image = image.image;
+    view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    view.format = format;
+    view.subresourceRange = {aspect, 0, levels, 0, 1};
+    VK_CHECK(vkCreateImageView(gpu.device, &view, nullptr, &image.view));
+    cleanup.push([device = gpu.device, handle = image.view] { vkDestroyImageView(device, handle, nullptr); });
+    return image;
+}
+
+void imageBarrier(VkCommandBuffer commands, GpuImage& image, VkImageLayout layout, ResourceAccess next) {
+    VkImageMemoryBarrier2 barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+    barrier.srcStageMask = image.last.stage;
+    barrier.srcAccessMask = image.last.access;
+    barrier.dstStageMask = next.stage;
+    barrier.dstAccessMask = next.access;
+    barrier.oldLayout = image.layout;
+    barrier.newLayout = layout;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = image.image;
+    barrier.subresourceRange = {image.aspect, 0, 1, 0, 1};
+
+    VkDependencyInfo dependency{};
+    dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    dependency.imageMemoryBarrierCount = 1;
+    dependency.pImageMemoryBarriers = &barrier;
+    vkCmdPipelineBarrier2(commands, &dependency);
+    image.layout = layout;
+    image.last = next;
+}
+
+void bufferBarrier(VkCommandBuffer commands, GpuBuffer& buffer, ResourceAccess next) {
+    VkBufferMemoryBarrier2 barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
+    barrier.srcStageMask = buffer.last.stage;
+    barrier.srcAccessMask = buffer.last.access;
+    barrier.dstStageMask = next.stage;
+    barrier.dstAccessMask = next.access;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.buffer = buffer.handle;
+    barrier.size = VK_WHOLE_SIZE;
+    VkDependencyInfo dependency{};
+    dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    dependency.bufferMemoryBarrierCount = 1;
+    dependency.pBufferMemoryBarriers = &barrier;
+    vkCmdPipelineBarrier2(commands, &dependency);
+    buffer.last = next;
+}
+
+GpuResources::GpuResources(const VulkanContext& gpu, const Manifest& manifest, const DrawImage& draw,
+    TextureCache& cache, const GpuResources* previous, bool force) {
+    images["final"].images[0] = {draw.image, draw.view(), draw.extent, drawFormat};
+    for (const auto& [name, spec] : manifest.resources) {
+        auto& resource = images[name];
+        resource.pingPong = spec.pingPong;
+        const auto format = spec.format == "rgba8" ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R16G16B16A16_SFLOAT;
+        const double width = std::max(1.0, std::round(draw.extent.width * spec.scale));
+        const double height = std::max(1.0, std::round(draw.extent.height * spec.scale));
+        const bool attachment = std::ranges::any_of(manifest.passes, [&](const PassSpec& pass) {
+            return pass.graphics && pass.outputs.front() == name;
+        });
+        VkImageUsageFlags usage = VK_IMAGE_USAGE_STORAGE_BIT;
+        if (attachment)
+            usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        if (spec.pingPong)
+            usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        VkImageFormatProperties limits{};
+        VK_CHECK(vkGetPhysicalDeviceImageFormatProperties(gpu.physical, format, VK_IMAGE_TYPE_2D,
+            VK_IMAGE_TILING_OPTIMAL, usage, 0, &limits));
+        if (width > limits.maxExtent.width || height > limits.maxExtent.height)
+            throw ExperimentError({displayPath(manifest.path), spec.line, "Scaled image exceeds GPU size limits"});
+        const VkExtent2D extent{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
+        resource.images[0] = allocateImage(gpu, cleanup_, extent, format, usage, VK_IMAGE_ASPECT_COLOR_BIT);
+        if (spec.pingPong)
+            resource.images[1] = allocateImage(gpu, cleanup_, extent, format, usage, VK_IMAGE_ASPECT_COLOR_BIT);
+    }
+
+    VkPhysicalDeviceProperties properties{};
+    vkGetPhysicalDeviceProperties(gpu.physical, &properties);
+    for (const auto& [name, spec] : manifest.textures) {
+        try {
+            textures.emplace(name, cache.get(gpu, spec, force));
+        } catch (const std::exception& error) {
+            throw ExperimentError({displayPath(manifest.path), spec.line,
+                "Texture '" + name + "' (" + displayPath(spec.path) + "): " + error.what()});
+        }
+    }
+    for (const auto& [name, spec] : manifest.buffers) {
+        auto& buffer = buffers[name];
+        buffer.count = spec.count;
+        buffer.stride = spec.stride;
+        buffer.zero = spec.zero;
+        buffer.bytes = VkDeviceSize{spec.count} * spec.stride;
+        if (!spec.initFile.empty()) {
+            try {
+                auto file = assetFile(spec.initFile);
+                if (file.bytes % spec.stride)
+                    throw std::runtime_error("File size is not a multiple of stride");
+                if (spec.count && file.bytes != buffer.bytes)
+                    throw std::runtime_error("File size differs from count * stride");
+                if (file.bytes > properties.limits.maxStorageBufferRange)
+                    throw std::runtime_error("File exceeds maxStorageBufferRange");
+                if (previous && !force) {
+                    const auto cached = previous->buffers.find(name);
+                    if (cached != previous->buffers.end() && cached->second.binary &&
+                        cached->second.binary->file == file && cached->second.stride == spec.stride)
+                        buffer = cached->second;
+                }
+                buffer.count = static_cast<std::uint32_t>(file.bytes / spec.stride);
+                buffer.bytes = file.bytes;
+                const auto relative = spec.initFile.lexically_relative(manifest.path.parent_path());
+                buffer.source = displayPath(relative.empty() ? spec.initFile : relative);
+                if (!buffer.binary)
+                    buffer.binary = std::make_shared<BinaryBuffer>(gpu, std::move(file), spec.stride);
+                buffer.handle = buffer.binary->deviceBuffer;
+            } catch (const std::exception& error) {
+                throw ExperimentError({displayPath(manifest.path), spec.line,
+                    "Buffer '" + name + "' init_file (" + displayPath(spec.initFile) + "): " + error.what()});
+            }
+            continue;
+        }
+        if (buffer.bytes > properties.limits.maxStorageBufferRange)
+            throw ExperimentError({displayPath(manifest.path), spec.line, "Buffer exceeds maxStorageBufferRange"});
+        VkBufferCreateInfo create{};
+        create.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        create.size = buffer.bytes;
+        create.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                       VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+        VmaAllocationCreateInfo memory{};
+        memory.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        VmaAllocation allocation = nullptr;
+        VK_CHECK(vmaCreateBuffer(gpu.allocator, &create, &memory, &buffer.handle, &allocation, nullptr));
+        cleanup_.push([allocator = gpu.allocator, handle = buffer.handle, allocation] {
+            vmaDestroyBuffer(allocator, handle, allocation);
+        });
+    }
+}
+
+void GpuResources::reset(VkCommandBuffer commands, bool explicitReset) {
+    for (auto& [name, buffer] : buffers) {
+        if (buffer.binary && (!buffer.initialized || explicitReset)) {
+            bufferBarrier(commands, buffer, {VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT});
+            VkBufferCopy copy{0, 0, buffer.bytes};
+            vkCmdCopyBuffer(commands, buffer.binary->initialData, buffer.handle, 1, &copy);
+            buffer.initialized = true;
+        }
+        if (!buffer.zero)
+            continue;
+        bufferBarrier(commands, buffer, {VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT});
+        vkCmdFillBuffer(commands, buffer.handle, 0, VK_WHOLE_SIZE, 0);
+    }
+    for (auto& [name, resource] : images) {
+        if (!resource.pingPong)
+            continue;
+        resource.current = 0;
+        constexpr VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        constexpr VkClearColorValue zero{};
+        for (auto& image : resource.images) {
+            imageBarrier(commands, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                         {VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT});
+            vkCmdClearColorImage(commands, image.image, image.layout, &zero, 1, &range);
+        }
+    }
+}
+}
