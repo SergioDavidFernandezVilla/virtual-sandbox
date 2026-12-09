@@ -1,0 +1,79 @@
+#pragma once
+#include "sandbox/GraphicsPipeline.hpp"
+#include <cstddef>
+
+namespace vsb {
+struct ResourceUse {
+    ImageResource* image = nullptr;
+    GpuBuffer* buffer = nullptr;
+    bool alternate = false;
+    std::uint32_t binding = 0;
+    ResourceAccess use{};
+    const TextureAsset* texture = nullptr;
+    VkDescriptorType descriptor = VK_DESCRIPTOR_TYPE_MAX_ENUM;
+};
+
+struct PassGlobals {
+    std::array<std::uint32_t, 2> resolution;
+    float time;
+    float delta_time;
+    std::uint32_t frame;
+    std::uint32_t padding[3]{};
+};
+static_assert(sizeof(PassGlobals) == 32 && offsetof(PassGlobals, frame) == 16);
+
+struct PassShaders {
+    const ShaderBinary& first;
+    const ShaderBinary* fragment = nullptr;
+};
+
+class ExperimentPass {
+public:
+    ExperimentPass(const VulkanContext& gpu, VkDescriptorPool pool, const Manifest& manifest,
+        const PassSpec& spec, PassShaders shaders, ShaderLayout layout, GpuResources& resources,
+        VkExtent2D scene, const GpuMesh* mesh);
+
+    void record(VkCommandBuffer commands, const Camera& camera, float time, float delta, std::uint32_t frame);
+    void preserve(const ExperimentPass& previous);
+    std::byte* paramData(const ParamMember& member) { return params_.data + member.offset; }
+    const std::byte* paramData(const ParamMember& member) const { return params_.data + member.offset; }
+    ParamValue value(const ParamMember& member) const;
+    bool set(const ParamMember& member, const ParamValue& value);
+
+    std::string name;
+    ShaderLayout layout;
+    bool once;
+
+private:
+    struct Uniform {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VmaAllocation memory = nullptr;
+        std::byte* data = nullptr;
+        VkDeviceSize bytes = 0;
+    };
+    const VulkanContext& gpu_;
+    VkExtent2D extent_{};
+    std::array<std::uint32_t, 3> groups_{};
+    VkDescriptorSet descriptor_ = VK_NULL_HANDLE;
+    VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
+    VkPipeline pipeline_ = VK_NULL_HANDLE;
+    std::vector<ResourceUse> uses_;
+    std::optional<GraphicsSpec> graphics_;
+    const GpuMesh* mesh_;
+    ImageResource* color_ = nullptr;
+    GpuImage depth_{};
+    Uniform params_;
+    Uniform camera_;
+    DeletionQueue cleanup_;
+
+    void configureDispatch(const Manifest& manifest, const PassSpec& spec, const GpuResources& resources);
+    void descriptors(VkDescriptorPool pool, const Manifest& manifest, const PassSpec& spec);
+    Uniform uniform(VkDeviceSize bytes);
+    void updateDescriptors(VkCommandBuffer commands);
+};
+
+std::vector<ResourceUse> bindResources(const Manifest& manifest, const PassSpec& pass,
+                                      const ShaderLayout& layout, GpuResources& resources);
+void initializeParams(const PassSpec& spec, const Manifest& manifest, const ShaderLayout& layout,
+                      std::byte* bytes);
+}
