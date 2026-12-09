@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "virtualSandbox": {
+      "command": "./build/debug/virtualSandbox.exe",
+      "args": ["--mcp-attach", "127.0.0.1:7777", "--fallback-headless"]
+    }
+  }
+}
