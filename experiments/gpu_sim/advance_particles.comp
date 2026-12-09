@@ -1,0 +1,22 @@
+#version 450
+layout(local_size_x = 256) in;
+struct Particle { vec4 state; vec4 motion; };
+layout(std430, set = 0, binding = 0) buffer Particles { Particle items[]; } particles;
+layout(std140, set = 0, binding = 1) uniform Params { float speed; } controls;
+layout(push_constant) uniform Globals {
+    uvec2 resolution;
+    float time;
+    float delta_time;
+    uint frame;
+    uint pad0, pad1, pad2;
+} globals;
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= particles.items.length())
+        return;
+    Particle particle = particles.items[index];
+    particle.state.w += particle.motion.x * controls.speed * globals.delta_time;
+    particle.state.xy = particle.state.z * vec2(cos(particle.state.w), sin(particle.state.w));
+    particles.items[index] = particle;
+}

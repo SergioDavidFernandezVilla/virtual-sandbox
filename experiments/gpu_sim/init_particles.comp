@@ -1,0 +1,18 @@
+#version 450
+layout(local_size_x = 256) in;
+struct Particle { vec4 state; vec4 motion; };
+layout(std430, set = 0, binding = 0) writeonly buffer Particles {
+    Particle items[];
+} particles;
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= particles.items.length())
+        return;
+    uint ring = index / 2048u;
+    float radius = 0.22 + float(ring) * 0.020;
+    float phase = float(index % 2048u) * (6.2831853 / 2048.0) + float(ring) * 0.17;
+    float speed = (ring % 2 == 0 ? 1.0 : -1.0) * (0.38 + float(ring) * 0.013);
+    particles.items[index] = Particle(vec4(radius * vec2(cos(phase), sin(phase)), radius, phase),
+                                       vec4(speed, cos(phase * 8.0 + float(ring) * 0.28), 0.0, 0.0));
+}

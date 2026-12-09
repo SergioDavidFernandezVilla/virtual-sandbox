@@ -1,0 +1,173 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "finish.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D hdr_out;
+
+layout(std140, set = 0, binding = 1) uniform Camera {
+    mat4 view;
+    mat4 proj;
+    mat4 view_proj;
+    mat4 inv_view_proj;
+    vec4 position_fov;
+    vec4 forward_near;
+} camera;
+
+layout(std140, set = 0, binding = 2) uniform Params {
+    float smooth_k;
+    float ao_strength;
+    vec3 light_dir;
+} controls;
+
+layout(push_constant) uniform Globals {
+    uvec2 resolution;
+    float time;
+    float delta_time;
+    uint frame;
+    uint pad0, pad1, pad2;
+} globals;
+
+const float farDistance = 50.0;
+
+float smin(float a, float b, float k) {
+    float blend = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+    return mix(b, a, blend) - k * blend * (1.0 - blend);
+}
+
+float sdCapsule(vec3 p, vec3 a, vec3 b, float radius) {
+    vec3 axis = b - a;
+    float t = clamp(dot(p - a, axis) / dot(axis, axis), 0.0, 1.0);
+    return length(p - a - t * axis) - radius;
+}
+
+float sdRoundedBox(vec3 p, vec3 halfSize, float radius) {
+    vec3 q = abs(p) - halfSize;
+    return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - radius;
+}
+
+float sculpture(vec3 p) {
+    float k = clamp(controls.smooth_k, 0.035, 0.6);
+    float sphere = length(p - vec3(-0.58, 0.85, 0.12)) - 0.65;
+    float arm = sdCapsule(p, vec3(-0.12, 0.49, -0.09), vec3(0.67, 1.77, 0.18), 0.31);
+    vec3 ring = p - vec3(0.10, 1.36, -0.16);
+    ring.xy = mat2(0.94, -0.342, 0.342, 0.94) * ring.xy;
+    ring.yz = mat2(0.91, 0.414, -0.414, 0.91) * ring.yz;
+    float torus = length(vec2(length(ring.xy) - 0.72, ring.z)) - 0.205;
+    return smin(smin(sphere, arm, k), torus, k);
+}
+
+// IDs separate the continuous sculpture from the plinth and floor.
+vec2 scene(vec3 p) {
+    vec2 closest = vec2(p.y, 0.0);
+    float plinth = sdRoundedBox(p - vec3(0.0, 0.10, 0.0), vec3(1.34, 0.074, 0.95), 0.036);
+    if (plinth < closest.x)
+        closest = vec2(plinth, 1.0);
+    float figure = sculpture(p);
+    if (figure < closest.x)
+        closest = vec2(figure, 2.0);
+    return closest;
+}
+
+vec3 normalAt(vec3 p, float epsilon) {
+    vec2 e = vec2(epsilon, 0.0);
+    return normalize(vec3(
+        scene(p + e.xyy).x - scene(p - e.xyy).x,
+        scene(p + e.yxy).x - scene(p - e.yxy).x,
+        scene(p + e.yyx).x - scene(p - e.yyx).x
+    ));
+}
+
+float shadowAt(vec3 p, vec3 light) {
+    float distanceAlongRay = 0.036;
+    float visibility = 1.0;
+    for (int i = 0; i < 42 && distanceAlongRay < 9.0; ++i) {
+        float distanceToScene = scene(p + light * distanceAlongRay).x;
+        if (distanceToScene < 0.001)
+            return 0.0;
+        visibility = min(visibility, 11.0 * distanceToScene / distanceAlongRay);
+        distanceAlongRay += clamp(distanceToScene, 0.022, 0.45);
+    }
+    return clamp(visibility, 0.0, 1.0);
+}
+
+float ambientAt(vec3 p, vec3 n) {
+    float obscurance = 0.0;
+    float weight = 1.0;
+    for (int i = 1; i <= 5; ++i) {
+        float offset = 0.045 * float(i);
+        float gap = scene(p + n * offset).x;
+        obscurance += max(offset - gap, 0.0) * weight;
+        weight *= 0.72;
+    }
+    return clamp(1.0 - controls.ao_strength * 4.4 * obscurance, 0.18, 1.0);
+}
+
+vec3 atmosphere(vec3 direction) {
+    float vertical = clamp(direction.y * 1.65 + 0.06, 0.0, 1.0);
+    vec3 horizon = vec3(0.17, 0.23, 0.30);
+    vec3 upper = vec3(0.024, 0.044, 0.075);
+    return mix(horizon, upper, vertical);
+}
+
+vec3 material(vec3 p, float id, float distanceAlongRay) {
+    if (id == 0.0) {
+        vec2 tiles = p.xz * 1.30;
+        float checker = mod(floor(tiles.x) + floor(tiles.y), 2.0);
+        vec2 cell = abs(fract(tiles + 0.5) - 0.5);
+        float grid = 1.0 - smoothstep(0.012, 0.027 + distanceAlongRay * 0.0014, min(cell.x, cell.y));
+        float fade = exp(-distanceAlongRay * 0.06);
+        return mix(vec3(0.060, 0.083, 0.108), vec3(0.095, 0.125, 0.155), checker)
+            + vec3(0.031, 0.067, 0.080) * grid * fade;
+    }
+    if (id == 1.0) {
+        float seam = 1.0 - smoothstep(0.006, 0.016, abs(p.y - 0.142));
+        return vec3(0.032, 0.047, 0.062)
+            + vec3(0.85, 0.35, 0.096) * seam * inlayStrength;
+    }
+    float gradient = smoothstep(0.26, 1.90, p.y + p.x * 0.18);
+    return mix(vec3(0.023, 0.16, 0.26), vec3(0.035, 0.54, 0.55), gradient);
+}
+
+vec3 shade(vec3 p, vec3 ray, float t, float id) {
+    vec3 normal = normalAt(p, max(0.0009, t * 0.00015));
+    vec3 key = normalize(controls.light_dir);
+    vec3 rim = normalize(vec3(0.74, 0.35, -0.6));
+    vec3 base = material(p, id, t);
+    float ao = ambientAt(p, normal);
+    float shadow = shadowAt(p + normal * 0.013, key);
+    float keyDiffuse = max(dot(normal, key), 0.0) * shadow;
+    float rimDiffuse = max(dot(normal, rim), 0.0);
+    float fresnel = pow(1.0 - max(dot(normal, -ray), 0.0), 4.0);
+    float specularPower = id == 2.0 ? 45.0 : 92.0;
+    float specular = pow(max(dot(normal, normalize(key - ray)), 0.0), specularPower) * shadow;
+    vec3 light = base * (vec3(0.33, 0.43, 0.58) * ao
+        + keyDiffuse * vec3(1.62, 1.45, 1.2) + rimDiffuse * vec3(0.28, 0.39, 0.62));
+    light += (id == 2.0 ? 0.72 : 0.23) * specular * vec3(1.0, 0.84, 0.65);
+    light += fresnel * vec3(0.035, 0.090, 0.135) * ao;
+    float fog = 1.0 - exp(-0.0008 * t * t);
+    return mix(light, atmosphere(ray), fog);
+}
+
+void main() {
+    uvec2 pixel = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(pixel, globals.resolution)))
+        return;
+
+    vec2 ndc = 2.0 * (vec2(pixel) + 0.5) / vec2(globals.resolution) - 1.0;
+    vec4 nearPoint = camera.inv_view_proj * vec4(ndc, 1.0, 1.0);
+    vec3 origin = camera.position_fov.xyz;
+    vec3 ray = normalize(nearPoint.xyz / nearPoint.w - origin);
+    float distanceAlongRay = max(0.001, camera.forward_near.w);
+    vec3 color = atmosphere(ray);
+    for (int step = 0; step < 128 && distanceAlongRay < farDistance; ++step) {
+        vec3 p = origin + ray * distanceAlongRay;
+        vec2 hit = scene(p);
+        if (hit.x < max(0.0008, distanceAlongRay * 0.00016)) {
+            color = shade(p, ray, distanceAlongRay, hit.y);
+            break;
+        }
+        distanceAlongRay += hit.x * 0.88;
+    }
+    imageStore(hdr_out, ivec2(pixel), vec4(color, 1.0));
+}

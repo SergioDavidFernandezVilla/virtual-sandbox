@@ -1,0 +1,70 @@
+#version 450
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D hdr_out;
+
+layout(push_constant) uniform Globals {
+    uvec2 resolution;
+    float time;
+    float delta_time;
+    uint frame;
+    uint _pad0, _pad1, _pad2;
+} globals;
+
+layout(std140, set = 0, binding = 1) uniform Params {
+    float speed;
+    float glow;
+    vec3 color;
+} controls;
+
+float sceneDistance(vec3 p, float angle) {
+    float c = cos(angle), s = sin(angle);
+    p.yz = mat2(c, -s, s, c) * p.yz;
+    vec2 ring = vec2(length(p.xz) - 0.79, p.y);
+    float torus = length(ring) - 0.16;
+    float orb = length(p - 0.18 * vec3(c, 0.0, s)) - 0.43;
+    return min(torus, orb);
+}
+
+vec3 normalAt(vec3 p, float angle) {
+    const float e = 0.0015;
+    return normalize(vec3(
+        sceneDistance(p + vec3(e, 0, 0), angle) - sceneDistance(p - vec3(e, 0, 0), angle),
+        sceneDistance(p + vec3(0, e, 0), angle) - sceneDistance(p - vec3(0, e, 0), angle),
+        sceneDistance(p + vec3(0, 0, e), angle) - sceneDistance(p - vec3(0, 0, e), angle)
+    ));
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, ivec2(globals.resolution))))
+        return;
+    vec2 uv = (2.0 * (vec2(pixel) + 0.5) - vec2(globals.resolution)) / float(globals.resolution.y);
+    uv.y = -uv.y;
+    vec3 origin = vec3(0.0, 0.0, 3.1);
+    vec3 ray = normalize(vec3(uv, -2.15));
+    float angle = 0.85 + globals.time * controls.speed;
+    float distanceAlongRay = 0.0;
+    float closest = 8.0;
+    bool hit = false;
+    for (int step = 0; step < 72 && distanceAlongRay < 6.0; ++step) {
+        float distanceToScene = sceneDistance(origin + ray * distanceAlongRay, angle);
+        closest = min(closest, distanceToScene);
+        if (distanceToScene < 0.0015) {
+            hit = true;
+            break;
+        }
+        distanceAlongRay += distanceToScene;
+    }
+
+    vec3 base = vec3(0.008, 0.014, 0.035) * (1.0 + 3.0 * exp(-1.7 * dot(uv, uv)));
+    base += controls.color * max(0.0, controls.glow) * exp(-15.0 * max(closest, 0.0));
+    if (hit) {
+        vec3 normal = normalAt(origin + ray * distanceAlongRay, angle);
+        vec3 light = normalize(vec3(-0.5, 0.9, 0.7));
+        float diffuse = max(dot(normal, light), 0.0);
+        float specular = pow(max(dot(normal, normalize(light - ray)), 0.0), 48.0);
+        float rim = pow(1.0 - clamp(dot(normal, -ray), 0.0, 1.0), 3.0);
+        base += controls.color * (0.12 + 1.45 * diffuse + 0.8 * rim) + 2.5 * specular;
+    }
+    imageStore(hdr_out, pixel, vec4(max(base, 0.0), 1.0));
+}

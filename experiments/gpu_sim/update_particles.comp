@@ -1,0 +1,35 @@
+#version 450
+layout(local_size_x = 16, local_size_y = 16) in;
+struct Particle { vec4 state; vec4 motion; };
+layout(std430, set = 0, binding = 0) readonly buffer Particles { Particle items[]; } particles;
+layout(set = 0, binding = 1, rgba16f) uniform readonly image2D trail_in;
+layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D trail_out;
+layout(std140, set = 0, binding = 3) uniform Params { float decay; } controls;
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(trail_out);
+    if (any(greaterThanEqual(pixel, size)))
+        return;
+
+    vec2 p = (2.0 * (vec2(pixel) + 0.5) - vec2(size)) / float(size.y);
+    float radius = length(p);
+    int ring = int(round((radius - 0.22) / 0.020));
+    vec3 deposit = vec3(0.0);
+    if (ring >= 0 && ring < 32) {
+        uint base = uint(ring) * 2048u;
+        float angle = atan(p.y, p.x);
+        float origin = particles.items[base].state.w;
+        uint nearest = uint(round(fract((angle - origin) / 6.2831853) * 2048.0)) % 2048u;
+        Particle particle = particles.items[base + nearest];
+        float distanceToParticle = length(p - particle.state.xy);
+        float glow = exp(-distanceToParticle * distanceToParticle * 82000.0);
+        float pulse = pow(0.5 + 0.5 * particle.motion.y, 6.0);
+        vec3 cyan = vec3(0.045, 0.55, 1.5);
+        vec3 copper = vec3(1.35, 0.26, 0.045);
+        vec3 tint = mix(cyan, copper, smoothstep(4.0, 30.0, float(ring)));
+        deposit = tint * glow * (0.025 + 0.26 * pulse);
+    }
+    vec3 history = imageLoad(trail_in, pixel).rgb;
+    imageStore(trail_out, pixel, vec4(history * clamp(controls.decay, 0.0, 0.995) + deposit, 1.0));
+}

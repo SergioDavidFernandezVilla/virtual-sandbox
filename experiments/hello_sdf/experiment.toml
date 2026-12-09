@@ -1,0 +1,22 @@
+[scene]
+name = "hello_sdf"
+resolution = [1280, 720]
+
+[resources]
+hdr_out = { format = "rgba16f", scale = 1.0 }
+
+[[pass]]
+name = "sdf_march"
+type = "compute"
+shader = "sdf.comp"
+workgroup_size = [16, 16, 1]
+outputs = ["hdr_out"]
+params = { speed = 1.0, glow = 0.35, color = [0.2, 0.7, 1.0] }
+
+[[pass]]
+name = "tonemap"
+type = "compute"
+shader = "tonemap.comp"
+inputs = ["hdr_out"]
+outputs = ["final"]
+params = { exposure = 1.1 }

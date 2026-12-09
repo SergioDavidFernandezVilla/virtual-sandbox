@@ -1,0 +1,29 @@
+[scene]
+name = "sdf_showcase"
+resolution = [1280, 720]
+
+[scene.camera]
+mode = "orbit"
+pos = [4.2, 2.8, 6.9]
+target = [0.0, 1.0, 0.0]
+fov = 37.0
+near = 0.05
+far = 120.0
+
+[resources]
+hdr_out = { format = "rgba16f", scale = 1.0 }
+
+[[pass]]
+name = "raymarch"
+type = "compute"
+shader = "raymarch.comp"
+outputs = ["hdr_out"]
+params = { smooth_k = 0.28, ao_strength = 0.82, light_dir = [-0.55, 0.82, 0.44] }
+
+[[pass]]
+name = "tonemap"
+type = "compute"
+shader = "tonemap.comp"
+inputs = ["hdr_out"]
+outputs = ["final"]
+params = { exposure = 1.05 }
