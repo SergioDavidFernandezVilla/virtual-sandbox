@@ -1,52 +1,52 @@
-# Arquitectura de virtualSandbox
+# virtualSandbox architecture
 
-Esta descripción incluye la revisión ECS auditada localmente. Las referencias a `src/scene/`, `src/control/McpScene.cpp` y al ejemplo `ecs_scene` corresponden a esa revisión.
+This document covers the locally audited ECS revision. References to `src/scene/`, `src/control/McpScene.cpp`, and the `ecs_scene` example apply to that revision.
 
-## Fronteras y propiedad del estado
+## Boundaries and state ownership
 
-| Componente | Responsabilidad |
+| Component | Responsibility |
 |---|---|
-| [CLI y arranque](../src/main.cpp) | Valida argumentos, resuelve proyectos, selecciona modo ventana, headless o MCP y emite el informe. `--mcp-attach` puede actuar como puente sin lanzar otro motor. |
-| [Editor](../src/editor) | Project Hub, Workspace, viewport, inspector, jerarquía, exploración de archivos y estado de interfaz. `ProjectManager` y `AssetOps` se compilan en `vsb_project`. |
-| Escena (`src/scene/`) | Registro EnTT, IDs externos, transformaciones jerárquicas, picking, guardado TOML e historial. `vsb_scene` se puede probar sin iniciar Vulkan ni ImGui. |
-| [Runtime de experimentos](../src/sandbox) | Lee manifiestos, compila shaders a SPIR-V, refleja sus interfaces, carga assets y prepara los pases en orden de declaración. |
-| [RHI](../src/rhi) | Posee el contexto Vulkan, comandos, sincronización, swapchain, timestamps, presentación y lectura de imágenes. |
-| [Control](../src/control) | Gestiona JSON-RPC por stdio o TCP loopback. Decodifica solicitudes, encola comandos y serializa respuestas. |
+| [CLI and startup](../src/main.cpp) | Validates arguments, resolves projects, selects windowed, headless, or MCP mode, and writes the report. `--mcp-attach` can bridge to a running engine. |
+| [Editor](../src/editor) | Project Hub, Workspace, viewport, inspector, hierarchy, file browsing, and UI state. `ProjectManager` and `AssetOps` build into `vsb_project`. |
+| Scene (`src/scene/`) | EnTT registry, external IDs, hierarchical transforms, picking, TOML persistence, and edit history. `vsb_scene` can be tested without initializing Vulkan or ImGui. |
+| [Experiment runtime](../src/sandbox) | Reads manifests, compiles shaders to SPIR-V, reflects their interfaces, loads assets, and prepares passes in declaration order. |
+| [RHI](../src/rhi) | Owns the Vulkan context, commands, synchronization, swapchain, timestamps, presentation, and image readback. |
+| [Control](../src/control) | Handles JSON-RPC over stdio or TCP loopback. Decodes requests, queues commands, and serializes replies. |
 
-## De un manifiesto a un frame
+## From manifest to frame
 
-1. `SandboxRuntime` lee un manifiesto de experimento o abre una escena `.vsb.toml` y resuelve su pipeline. Los manifiestos declaran pases, recursos de imagen y buffers. El orden de los pases lo fija el manifiesto. [SandboxRuntime.cpp](../src/sandbox/SandboxRuntime.cpp), [Manifest.cpp](../src/sandbox/Manifest.cpp).
-2. `ShaderCompiler` ejecuta `glslc` para GLSL y `slangc` para Slang. La reflexión SPIR-V inspecciona los bindings, parámetros y tamaños de grupo para validar la descripción antes de construir los pipelines. Texturas, mallas y buffers se cargan al preparar el experimento. [ShaderCompiler.cpp](../src/sandbox/ShaderCompiler.cpp), [ShaderReflection.cpp](../src/sandbox/ShaderReflection.cpp), [GpuResources.cpp](../src/sandbox/GpuResources.cpp).
-3. `FrameRenderer` espera la fence del slot, prepara el command buffer y registra el trabajo del experimento. El pipeline emplea Synchronization2 para transiciones y dependencias. Los pases gráficos usan renderizado dinámico y comparan profundidad con `GREATER_OR_EQUAL` para Reverse-Z. [FrameRenderer.cpp](../src/rhi/FrameRenderer.cpp), [Frame.cpp](../src/rhi/Frame.cpp), [GraphicsPipeline.cpp](../src/sandbox/GraphicsPipeline.cpp).
-4. En ventana, ImGui muestrea `DrawImage` y se presenta sobre el swapchain. Para capturar, el motor copia `DrawImage` a un buffer que puede leer el host y escribe el PNG después de la espera. Headless omite la inicialización de video, la ventana, la superficie y el swapchain. [Engine.cpp](../src/rhi/Engine.cpp), [ImGuiLayer.cpp](../src/rhi/ImGuiLayer.cpp), [ImageUtils.cpp](../src/rhi/ImageUtils.cpp).
+1. `SandboxRuntime` reads an experiment manifest or opens a `.vsb.toml` scene and resolves its pipeline. Manifests declare passes, image resources, and buffers, and specify pass order. [SandboxRuntime.cpp](../src/sandbox/SandboxRuntime.cpp), [Manifest.cpp](../src/sandbox/Manifest.cpp).
+2. `ShaderCompiler` runs `glslc` for GLSL and `slangc` for Slang. SPIR-V reflection inspects bindings, parameters, and workgroup sizes to validate the description before pipeline creation. The engine loads textures, meshes, and buffers when preparing the experiment. [ShaderCompiler.cpp](../src/sandbox/ShaderCompiler.cpp), [ShaderReflection.cpp](../src/sandbox/ShaderReflection.cpp), [GpuResources.cpp](../src/sandbox/GpuResources.cpp).
+3. `FrameRenderer` waits on the slot fence, prepares the command buffer, and records the experiment's work. The pipeline uses Synchronization2 for transitions and dependencies. Graphics passes use dynamic rendering and `GREATER_OR_EQUAL` depth comparison for reverse-Z. [FrameRenderer.cpp](../src/rhi/FrameRenderer.cpp), [Frame.cpp](../src/rhi/Frame.cpp), [GraphicsPipeline.cpp](../src/sandbox/GraphicsPipeline.cpp).
+4. In windowed mode, ImGui samples `DrawImage` and presents over the swapchain. To capture a frame, the engine copies `DrawImage` to a host-readable buffer and writes the PNG after waiting. Headless mode skips video initialization, the window, the surface, and the swapchain. [Engine.cpp](../src/rhi/Engine.cpp), [ImGuiLayer.cpp](../src/rhi/ImGuiLayer.cpp), [ImageUtils.cpp](../src/rhi/ImageUtils.cpp).
 
-El frame de experimento espera la GPU antes de reutilizar descriptores y UBOs que se actualizan en sitio. La sustitución de recursos activos espera al dispositivo y libera el descriptor del viewport antes de reemplazar la imagen. Esto simplifica el tiempo de vida de los recursos y limita el trabajo simultáneo en vuelo. Los timestamps Vulkan cubren los pases instrumentados. El campo `avg_frame_ms` cronometra `draw()` en el host e incluye su espera. [FrameRenderer.cpp](../src/rhi/FrameRenderer.cpp), [GpuProfiler.cpp](../src/rhi/GpuProfiler.cpp), [SandboxRuntime.cpp](../src/sandbox/SandboxRuntime.cpp).
+An experiment frame waits for the GPU before reusing descriptors and UBOs that the engine updates in place. Replacing active resources waits for the device and releases the viewport descriptor before replacing the image. This simplifies resource lifetimes and limits concurrent work in flight. Vulkan timestamps cover instrumented passes. The host clock measures `avg_frame_ms` around `draw()`, including its GPU wait. [FrameRenderer.cpp](../src/rhi/FrameRenderer.cpp), [GpuProfiler.cpp](../src/rhi/GpuProfiler.cpp), [SandboxRuntime.cpp](../src/sandbox/SandboxRuntime.cpp).
 
-## Recarga y fallos
+## Reload and failure handling
 
-`SandboxRuntime` construye el nuevo experimento antes de sustituir el actual. Los parámetros compatibles se copian al candidato, y el runtime puede reutilizar texturas y buffers binarios. Un fallo de compilación publica un diagnóstico con archivo, línea y mensaje y deja disponible el experimento anterior. El watcher de ventana compara fecha de modificación y tamaño de los archivos enumerados; los `#include` transitivos quedan fuera de esa lista. F5 o `reload_experiment` fuerzan una nueva compilación. La espera del subprocess del compilador carece de un plazo propio. [SandboxRuntime.cpp](../src/sandbox/SandboxRuntime.cpp), [Experiment.cpp](../src/sandbox/Experiment.cpp), [GpuResources.cpp](../src/sandbox/GpuResources.cpp), [FileWatcher.cpp](../src/sandbox/FileWatcher.cpp), [ShaderCompiler.cpp](../src/sandbox/ShaderCompiler.cpp).
+`SandboxRuntime` builds the new experiment before replacing the active one. It copies compatible parameters into the candidate and can reuse textures and binary buffers. A compilation failure reports a file, line, and message and leaves the previous experiment available. The windowed watcher compares modification times and sizes for the listed files. That list excludes transitive `#include` dependencies. F5 or `reload_experiment` forces recompilation. There is no dedicated timeout for the shader compiler subprocess. [SandboxRuntime.cpp](../src/sandbox/SandboxRuntime.cpp), [Experiment.cpp](../src/sandbox/Experiment.cpp), [GpuResources.cpp](../src/sandbox/GpuResources.cpp), [FileWatcher.cpp](../src/sandbox/FileWatcher.cpp), [ShaderCompiler.cpp](../src/sandbox/ShaderCompiler.cpp).
 
-## Edición y persistencia
+## Editing and persistence
 
-El editor y `scene_command` usan `CommandBus`. Los IDs de la escena se mantienen al serializar y son el contrato para las operaciones externas. El bus registra una entrada por lote y revierte en orden inverso las operaciones completadas si una operación posterior falla. Se rechazan ciclos de jerarquía. Con `keepWorld`, un cambio de padre requiere que la transformación resultante se pueda expresar como TRS local. El picking intersecta el rayo con los límites de las mallas visibles. Implementación en `src/scene/CommandBus.cpp`, `src/scene/Scene.cpp` y `src/control/McpScene.cpp`.
+The editor and `scene_command` use `CommandBus`. Scene IDs survive serialization and serve as the external operation identifiers. The bus records one history entry per batch and reverses completed operations in reverse order if a later operation fails. The scene rejects hierarchy cycles. With `keepWorld`, reparenting requires the resulting local transform to be representable as TRS. Picking intersects the ray with the bounds of visible meshes. See `src/scene/CommandBus.cpp`, `src/scene/Scene.cpp`, and `src/control/McpScene.cpp`.
 
-`src/scene/SceneSave.cpp` escribe TOML en un archivo temporal y lo renombra al destino con `std::filesystem::rename`. El historial y los cambios pendientes viven en memoria. `AssetOps` comprueba rutas canónicas y enlaces dentro del Content Browser. Esa protección se aplica a las operaciones de assets del editor. [AssetOps.cpp](../src/editor/AssetOps.cpp).
+`src/scene/SceneSave.cpp` writes TOML to a temporary file and renames it to the destination with `std::filesystem::rename`. History and pending edits live in memory. `AssetOps` checks canonical paths and links for Content Browser asset operations. [AssetOps.cpp](../src/editor/AssetOps.cpp).
 
-## Control local
+## Local control
 
 ```mermaid
 sequenceDiagram
-    participant C as Cliente MCP
-    participant T as Transporte stdio o TCP
+    participant C as MCP client
+    participant T as Stdio or TCP transport
     participant Q as ControlQueue
-    participant E as Motor en el hilo principal
+    participant E as Main-thread engine
     C->>T: JSON-RPC tools/call
-    T->>Q: Decodifica y encola
-    Q->>E: Entrega el comando
-    E-->>T: Completa el future
-    T-->>C: Respuesta JSON-RPC
+    T->>Q: Decode and enqueue
+    Q->>E: Deliver command
+    E-->>T: Complete the future
+    T-->>C: JSON-RPC response
 ```
 
-`initialize`, `ping` y `tools/list` se atienden en el transporte. Las acciones sobre el motor pasan por la cola y comparten la escena, la cámara y los recursos de una misma sesión. Un lote de `step_and_capture` ocupa el hilo principal hasta completar sus frames o detectar una solicitud de cierre entre frames. El listener mantiene una solicitud pendiente por cliente, impone un máximo de 64 clientes y limita a 1 MiB la línea TCP. Entre notificaciones de socket puede esperar hasta 40 ms en `poll`. [McpHandler.cpp](../src/control/McpHandler.cpp), [ControlQueue.cpp](../src/control/ControlQueue.cpp), [EngineControl.cpp](../src/rhi/EngineControl.cpp), [TcpControlServer.cpp](../src/control/TcpControlServer.cpp), [LocalSocket.hpp](../src/control/LocalSocket.hpp).
+The transport handles `initialize`, `ping`, and `tools/list`. Engine commands use the queue, and clients in the same session share the scene, camera, and resources. A `step_and_capture` batch occupies the main thread until its frames finish or the engine detects a shutdown request between frames. The listener permits one pending request per client and up to 64 clients, and limits TCP messages to 1 MiB per line. Between socket events, it can wait up to 40 ms in `poll`. [McpHandler.cpp](../src/control/McpHandler.cpp), [ControlQueue.cpp](../src/control/ControlQueue.cpp), [EngineControl.cpp](../src/rhi/EngineControl.cpp), [TcpControlServer.cpp](../src/control/TcpControlServer.cpp), [LocalSocket.hpp](../src/control/LocalSocket.hpp).
 
-El socket escucha en loopback y el proceso confía en los clientes locales. El protocolo carece de autenticación, aislamiento por sesión y expiración de clientes inactivos. Las herramientas de carga y guardado ejercen los permisos del proceso sobre las rutas solicitadas. La compilación de shaders y la espera de fences ocurren en el camino crítico del motor. Los [benchmarks](BENCHMARKS.md) muestran el coste observado de una carga concreta de frames sobre las solicitudes concurrentes.
+The socket listens on loopback, and the process trusts local clients. The protocol provides no authentication, per-session isolation, or idle-client expiration. Load and save tools use the process's permissions on the requested paths. Shader compilation and fence waits are on the engine's critical path. The [benchmarks](BENCHMARKS.md) show how a specific frame workload affected concurrent requests.

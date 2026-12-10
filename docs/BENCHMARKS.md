@@ -1,22 +1,20 @@
-# Benchmarks de virtualSandbox
+# virtualSandbox benchmarks
 
-**Todas las mediciones Release de esta página corrieron con `VK_LAYER_KHRONOS_validation` habilitada y synchronization validation activa.** El [constructor Vulkan](../src/rhi/VulkanContext.cpp) habilita ambas en Release y Debug. Una ejecución Release de diagnóstico con `VK_LOADER_DEBUG=layer` devolvió código `0` y el loader imprimió `Insert instance layer "VK_LAYER_KHRONOS_validation"`. Las rondas cronometradas se ejecutaron con el diagnóstico adicional del loader desactivado.
+**All Release measurements on this page ran with `VK_LAYER_KHRONOS_validation` enabled and synchronization validation active.** The [Vulkan constructor](../src/rhi/VulkanContext.cpp) enables both in Release and Debug. A Release diagnostic run with `VK_LOADER_DEBUG=layer` exited with code `0`, and the loader printed `Insert instance layer "VK_LAYER_KHRONOS_validation"`. Timed runs disabled the loader's additional diagnostic logging.
 
-## Entorno y reproducción
+## Environment and reproduction
 
-Medición local del 9 de diciembre de 2026. Se construyó el árbol de trabajo sobre `622e68c`, que incluía cambios locales y archivos de ECS aún sin versionar. SHA-256 del ejecutable Release medido: `b81cfba18512763f17cb79d67f76f9a7c748f618e636068e278e3dbe5800dd50`.
+The December 9, 2026 run used a local working tree based on `622e68c`, including unpublished ECS changes. To reproduce the figures, use a binary built from the audited revision. This repository contains the harness and the observed results.
 
-Usa el binario de la revisión auditada para reproducir estas cifras. El commit de documentación aporta el harness y los resultados observados.
-
-| Componente | Valor de la ejecución |
+| Component | Measurement environment |
 |---|---|
-| Sistema y CPU | Windows build `26300`, AMD Ryzen 7 8700G |
-| GPU y driver | AMD Radeon 780M Graphics, driver `26.11.2 (LLPC)` |
-| SDK y validación | Vulkan SDK `1.4.363.1`, capa `1.4.363`, shaderc `v2026.4` |
+| OS and CPU | Windows x64, AMD Ryzen 7 8700G |
+| GPU and driver | AMD Radeon 780M Graphics, driver `26.11.2 (LLPC)` |
+| SDK and validation | Vulkan SDK `1.4.363.1`, validation layer `1.4.363`, shaderc `v2026.4` |
 | Toolchain | Developer PowerShell x64, MSVC `14.51.36231`, CMake `4.3.1-msvc1`, Ninja `1.13.2`, Python `3.14.2` |
-| Configuración de medida | Release, headless, 1280 × 720, hot reload automático desactivado |
+| Measurement configuration | Release, headless, 1280 × 720, automatic hot reload disabled |
 
-Desde la raíz, en Developer PowerShell x64:
+Run these commands from the repository root in Developer PowerShell x64:
 
 ```powershell
 cmake --preset release
@@ -25,57 +23,57 @@ python scripts/benchmark.py --exe build/release/virtualSandbox.exe --mode gpu
 python scripts/benchmark.py --exe build/release/virtualSandbox.exe --mode mcp
 ```
 
-El [harness](../scripts/benchmark.py) escribe `build/bench/gpu.json` y `build/bench/mcp.json`, con muestras crudas y resúmenes. También conserva los informes de arranque y los PNG en ese directorio. Cada modo terminó con código de salida `0`. Los percentiles usan rango más próximo, `ceil(p × n)`, con `p` expresado como fracción. El modo MCP usa `127.0.0.1:17779` por defecto. La opción `--port` permite elegir otro puerto libre.
+The [harness](../scripts/benchmark.py) writes raw samples and summaries to `build/bench/gpu.json` and `build/bench/mcp.json`. It also saves startup reports and PNGs in that directory. Both modes exited with code `0`. Percentiles use the nearest-rank method, `ceil(p × n)`, with `p` expressed as a fraction. MCP mode defaults to `127.0.0.1:17779`. Use `--port` to choose another available port.
 
-## Timestamps GPU por pase
+## Per-pass GPU timestamps
 
-Una sesión MCP stdio por experimento. Tras el frame de carga y 30 frames de calentamiento se registraron 300 frames, solicitados de uno en uno y sin PNG. `total GPU` mide desde el primer timestamp al último. Las filas individuales muestran el intervalo que instrumenta cada pase. El pase `init_particles` tiene `once = true` y se ejecuta al inicio de `gpu_sim`, fuera de la ventana de muestreo.
+Each experiment used one MCP stdio session. After the load frame and 30 warmup frames, the harness recorded 300 frames, requested one at a time without PNG output. Total GPU time spans the first to the last timestamp. Individual rows show the interval instrumented for each pass. The `init_particles` pass has `once = true` and runs at the start of `gpu_sim`, outside the sampling window.
 
-| Experimento | Intervalo | p50 (ms GPU) | p95 (ms GPU) | p99 (ms GPU) |
+| Experiment | Interval | p50 (GPU ms) | p95 (GPU ms) | p99 (GPU ms) |
 |---|---|---:|---:|---:|
-| `hello_sdf` | total GPU | 0.472 | 0.491 | 0.505 |
+| `hello_sdf` | GPU total | 0.472 | 0.491 | 0.505 |
 | `hello_sdf` | `sdf_march` | 0.325 | 0.340 | 0.342 |
 | `hello_sdf` | `tonemap` | 0.146 | 0.159 | 0.163 |
-| `gpu_sim` | total GPU | 0.439 | 0.466 | 0.480 |
+| `gpu_sim` | GPU total | 0.439 | 0.466 | 0.480 |
 | `gpu_sim` | `advance_particles` | 0.038 | 0.054 | 0.055 |
 | `gpu_sim` | `update_particles` | 0.259 | 0.269 | 0.279 |
 | `gpu_sim` | `tonemap` | 0.142 | 0.148 | 0.154 |
 
-## Tiempo en host y tiempo de pared
+## Host time and wall time
 
-Cada celda es la mediana de cinco procesos nuevos por experimento y modalidad. Cada proceso se inicia, carga y compila el experimento, renderiza un frame, escribe un informe y sale. La modalidad con PNG también hace readback y codifica la imagen. Se conservó el estado normal de los cachés del sistema y del driver entre lanzamientos.
+Each value is the median of five fresh processes per experiment and mode. Each process starts, loads and compiles the experiment, renders one frame, writes a report, and exits. PNG mode also reads back and encodes the image. OS and driver caches remained in their normal state between launches.
 
-**`avg_frame_ms` se mide con el reloj del host dentro de `FrameRenderer::draw`.** Incluye trabajo de CPU como preparación y envío, espera de GPU, recopilación de timestamps y, en la modalidad con captura, la copia del render. El tiempo de pared del proceso incluye además el arranque, la compilación de shaders, el informe y la escritura del PNG cuando corresponde. Cada medida responde a una pregunta distinta. [FrameRenderer.cpp](../src/rhi/FrameRenderer.cpp), [Engine.cpp](../src/rhi/Engine.cpp), [Report.cpp](../src/core/Report.cpp).
+**The host clock measures `avg_frame_ms` inside `FrameRenderer::draw`.** It includes CPU preparation and submission, GPU waits, timestamp collection, and the render copy in capture mode. Process wall time also includes startup, shader compilation, report writing, and PNG output when requested. [FrameRenderer.cpp](../src/rhi/FrameRenderer.cpp), [Engine.cpp](../src/rhi/Engine.cpp), [Report.cpp](../src/core/Report.cpp).
 
-| Experimento | Salida | Mediana `avg_frame_ms` (ms host) | Mediana de pared (ms) |
+| Experiment | Output | Median `avg_frame_ms` (host ms) | Median wall time (ms) |
 |---|---|---:|---:|
-| `hello_sdf` | informe | 1.972 | 456.86 |
-| `hello_sdf` | informe y PNG | 2.199 | 516.61 |
-| `gpu_sim` | informe | 3.073 | 600.07 |
-| `gpu_sim` | informe y PNG | 3.893 | 716.21 |
+| `hello_sdf` | Report | 1.972 | 456.86 |
+| `hello_sdf` | Report and PNG | 2.199 | 516.61 |
+| `gpu_sim` | Report | 3.073 | 600.07 |
+| `gpu_sim` | Report and PNG | 3.893 | 716.21 |
 
-## Latencia MCP por loopback
+## MCP loopback latency
 
-`get_state` por TCP directo con una petición en vuelo por cliente. Cada cliente inicializó su sesión, hizo una petición de calentamiento y midió 100 llamadas desde su envío hasta la respuesta JSON-RPC decodificada. En la variante con carga, un cliente auxiliar enviaba lotes sucesivos de 20 frames de `gpu_sim` sin PNG. Cada combinación se midió una vez. Se recibieron las 4 200 respuestas medidas sin errores ni timeouts y el motor devolvió `validation_errors: []`.
+Clients called `get_state` over direct TCP with one request in flight per client. Each client initialized its session, sent one warmup request, and timed 100 calls from sending the request to decoding the JSON-RPC response. For the loaded variant, an auxiliary client submitted successive 20-frame `gpu_sim` batches without PNGs. Each combination ran once. All 4,200 measured requests completed without errors or timeouts, and the engine returned `validation_errors: []`.
 
-| Clientes de lectura | Lotes de 20 completados | Respuestas medidas | p50 RTT (ms) | p95 RTT (ms) | p99 RTT (ms) |
+| Read clients | Completed 20-frame batches | Measured replies | p50 RTT (ms) | p95 RTT (ms) | p99 RTT (ms) |
 |---:|---:|---:|---:|---:|---:|
 | 1 | 0 | 100 | 46.333 | 46.877 | 47.331 |
 | 1 | 57 | 100 | 45.438 | 46.594 | 46.752 |
 | 4 | 0 | 400 | 0.261 | 0.441 | 0.549 |
 | 4 | 62 | 400 | 45.252 | 46.517 | 47.032 |
-| 16 | 0 | 1 600 | 0.745 | 1.514 | 1.999 |
-| 16 | 64 | 1 600 | 44.435 | 46.820 | 48.143 |
+| 16 | 0 | 1,600 | 0.745 | 1.514 | 1.999 |
+| 16 | 64 | 1,600 | 44.435 | 46.820 | 48.143 |
 
-La ronda de un solo cliente sin carga quedó cerca del intervalo de polling del listener. Sockets activos pueden despertar el transporte antes de ese intervalo. Esta ejecución preserva la diferencia observada entre rondas. Atribuirla al polling, a la planificación del hilo principal o al sistema operativo requeriría instrumentar dichos tramos y repetir las rondas en distinto orden. [TcpControlServer.cpp](../src/control/TcpControlServer.cpp), [Engine.cpp](../src/rhi/Engine.cpp).
+The unloaded single-client run was close to the listener's polling interval. Active sockets can wake the transport before that interval ends. Attributing the difference between runs to polling, main-thread scheduling, or the OS would require instrumenting those stages and repeating the runs in a different order. [TcpControlServer.cpp](../src/control/TcpControlServer.cpp), [Engine.cpp](../src/rhi/Engine.cpp).
 
-## Recuperación de recarga
+## Reload recovery
 
-Antes de las rondas TCP, el harness copió `hello_sdf` a un directorio temporal bajo `build/bench/`, insertó un error deliberado en la copia y ejecutó `reload_experiment`. El motor devolvió un diagnóstico de shader y conservó el experimento, su contador y sus pases. Después de restaurar el archivo, recargó y renderizó el frame `1` de la nueva instancia sin errores de validación. La sonda comprueba recuperación tras un error de compilación. La recuperación ante pérdida del dispositivo GPU queda **[FALTA MEDIR]**.
+Before the TCP runs, the harness copied `hello_sdf` to a temporary directory under `build/bench/`, inserted a deliberate error into the copy, and called `reload_experiment`. The engine returned a shader diagnostic and retained the experiment, its frame counter, and its passes. After restoring the file, the engine reloaded it and rendered frame `1` of the new instance without validation errors. This test covers recovery after a compilation error. Recovery from GPU device loss remains **unmeasured**.
 
-## Del configure Debug al primer PNG
+## From Debug configure to the first PNG
 
-Se midió el mismo árbol local, con la toolchain ya instalada, a partir de un directorio de build nuevo. Las tres primeras etapas sumaron **65.978 s** hasta generar el PNG. Se incluye la descarga de dependencias durante `configure`. El clonado del repositorio y la instalación del SDK y Visual Studio quedan fuera de ese tiempo.
+The same local tree was measured from a fresh build directory with the toolchain already installed. The first three stages took **65.978 s** to produce the PNG, including dependency downloads during configure. Repository cloning and SDK and Visual Studio installation were outside the measured interval.
 
 ```powershell
 cmake --preset debug -B build/quickstart-verify
@@ -84,14 +82,14 @@ cmake --build build/quickstart-verify
   --headless --frames 5 --out build/hello_sdf.png --report build/hello_sdf.json --quiet
 ```
 
-| Etapa | Directorio nuevo (s) | Repetición en el mismo directorio (s) |
+| Stage | Fresh directory (s) | Repeat in the same directory (s) |
 |---|---:|---:|
 | Configure | 41.762 | 8.338 |
 | Build | 23.483 | 5.564 |
-| Inicio, render de 5 frames, informe y PNG | 0.733 | 0.707 |
+| Startup, 5-frame render, report, and PNG | 0.733 | 0.707 |
 
-Las seis invocaciones terminaron con código `0`. Los dos informes registraron `status: ok`, 5 frames y arreglos vacíos de errores de shader y validación. La repetición reutilizó las fuentes descargadas; Ninja volvió a compilar parte de SDL.
+All six invocations exited with code `0`. Both reports recorded `status: ok`, five frames, and empty shader and validation error arrays. The repeat reused downloaded sources, and Ninja rebuilt some SDL files.
 
-## Alcance de los resultados
+## Scope
 
-Valores de una máquina y una corrida por combinación, con validación activa. Las medidas headless omiten la composición de ImGui y la presentación del swapchain. La variante TCP usa un experimento compartido en un solo proceso. Las cifras de tiempo de pared incluyen cachés que pueden variar con el estado del sistema. Los resultados describen las cargas y resoluciones de las tablas.
+The figures come from one machine and one run per combination with Vulkan validation active. Headless measurements exclude ImGui composition and swapchain presentation. The TCP benchmark uses one experiment shared within one process. Wall times reflect the cache state at measurement time. The results apply to the workloads and resolutions in the tables.

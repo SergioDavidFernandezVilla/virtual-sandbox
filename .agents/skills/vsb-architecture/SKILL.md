@@ -1,46 +1,43 @@
 ---
 name: vsb-architecture
-description: Mapa vivo de arquitectura, módulos y fronteras de capas de virtualSandbox. Consúltala antes de explorar archivos o añadir carpetas nuevas.
+description: Current map of virtualSandbox modules and layer boundaries. Read it before exploring the repository or adding directories.
 ---
 
-# Arquitectura de virtualSandbox
+# virtualSandbox architecture
 
-- `src/core/` reúne CLI, cámara e informes sin depender del Editor ni de Vulkan.
-- `src/rhi/` posee los recursos GPU y la sincronización. Usa Vulkan 1.3, renderizado dinámico sin `VkRenderPass` y Synchronization2.
-- `src/scene/` aísla EnTT, jerarquías, serialización .vsb.toml, picking y CommandBus de ImGui y Vulkan.
-- `src/sandbox/` traduce manifiestos, shaders y assets a pases y recursos GPU. Mantén aquí la lógica de ejecución de experimentos.
-- `src/control/` gestiona el transporte MCP y encola acciones para el hilo principal. Conserva el catálogo de ocho herramientas. Usa scene_command para operaciones de entidades.
-- `src/editor/` gestiona la interfaz y los proyectos. Mantén `AssetOps` y `ProjectManager` libres de ImGui y Vulkan.
-- `experiments/` define escenas con manifiestos, shaders y assets. Añade o itera experimentos sin modificar C++.
-- `docs/` documenta los flujos del motor y las mediciones reproducibles de GPU, host y MCP.
-- Tras crear, mover, renombrar o eliminar una carpeta del motor, ejecuta `python scripts/sync_arch_skill.py` si el build aún no la sincronizó.
+- `src/core/` contains the CLI, camera, and reporting without depending on the editor or Vulkan.
+- `src/rhi/` owns GPU resources and synchronization. It uses Vulkan 1.3, dynamic rendering without `VkRenderPass`, and Synchronization2.
+- `src/sandbox/` turns experiment manifests, shaders, and assets into passes and GPU resources. Keep experiment execution logic here.
+- `src/control/` handles MCP transport and queues actions for the main thread. Use the catalog documented in `SANDBOX_SPEC.md`.
+- `src/editor/` handles UI and projects. Keep `AssetOps` and `ProjectManager` independent of ImGui and Vulkan.
+- `experiments/` contains manifests, shaders, and assets. Add or iterate on experiments without changing C++.
+- `docs/` covers engine flows and reproducible GPU, host, and MCP measurements.
+- In the ECS revision, `src/scene/` isolates EnTT, hierarchy, `.vsb.toml` serialization, picking, and `CommandBus` from ImGui and Vulkan. Use `scene_command` for entity operations in that revision. Run `python scripts/sync_arch_skill.py` after adding, moving, renaming, or removing an engine directory if the build has not already synchronized the map.
 
 <!-- AUTO-ARCH:START -->
 
-## Árbol del repositorio
+## Repository tree
 
-    ./ — 8 otros — Configuración, documentación y licencia del motor.
-      .agents/ — 0 archivos — Instrucciones para agentes.
-        skills/ — 0 archivos — Skills del repositorio.
-          vsb-architecture/ — 1 otros — Mapa de arquitectura del motor.
-      cmake/ — 2 cpp/hpp, 2 otros — Dependencias fijadas, plantillas embebidas y unidades de integración.
-      docs/ — 2 otros — TODO: describir módulo
-      experiments/ — 1 otros — Manifiestos, shaders y recursos declarativos.
-        ecs_scene/ — 2 shaders, 3 otros — Escena ECS jerárquica, luces y pipeline gráfico.
-        gltf_viewer/ — 2 shaders, 2 otros — Escena y shaders para el visor glTF.
-        gpu_sim/ — 4 shaders, 1 otros — Simulación de partículas en GPU.
-        hdri_data/ — 2 shaders, 2 otros — Ejemplo de texturas HDR y buffers binarios.
-          assets/ — 3 otros — Texturas y datos del experimento HDR.
-        hello_sdf/ — 2 shaders, 1 otros — Ejemplo mínimo de raymarching SDF.
-        sdf_showcase/ — 3 shaders, 1 otros — Escena SDF con acabado y posprocesado.
-      scripts/ — 2 otros — Automatización del repositorio.
-      src/ — 1 cpp/hpp — Punto de entrada y módulos C++20 del motor.
-        control/ — 17 cpp/hpp — Protocolo MCP, transportes locales y cola de acciones.
-        core/ — 13 cpp/hpp — CLI, cámara Reverse-Z, informes y utilidades comunes.
-        editor/ — 29 cpp/hpp — Project Hub, Workspace y operaciones de proyectos y archivos.
-        rhi/ — 18 cpp/hpp — Recursos Vulkan, sincronización, presentación y readback.
-        sandbox/ — 36 cpp/hpp, 1 otros — Manifiestos, pases, reflexión, simulación y carga de assets.
-        scene/ — 10 cpp/hpp — ECS, jerarquía, serialización TOML, picking e historial de comandos.
-      tests/ — 2 cpp/hpp, 4 otros — Pruebas del Editor, escenas y transportes MCP.
+    ./ — 8 other — Engine configuration, documentation, and license.
+      .agents/ — 0 files — Agent instructions.
+        skills/ — 0 files — Repository skills.
+          vsb-architecture/ — 1 other — Engine architecture map.
+      cmake/ — 2 cpp/hpp, 2 other — Pinned dependencies, embedded templates, and integration units.
+      docs/ — 2 other — Architecture and benchmarks.
+      experiments/ — 0 files — Manifests, shaders, and declarative resources.
+        gltf_viewer/ — 2 shaders, 2 other — Scene and shaders for the glTF viewer.
+        gpu_sim/ — 4 shaders, 1 other — GPU particle simulation.
+        hdri_data/ — 2 shaders, 2 other — HDR texture and binary buffer example.
+          assets/ — 3 other — HDR experiment textures and data.
+        hello_sdf/ — 2 shaders, 1 other — Minimal SDF ray marching example.
+        sdf_showcase/ — 3 shaders, 1 other — SDF scene with finishing effects and post-processing.
+      scripts/ — 1 other — Repository automation.
+      src/ — 1 cpp/hpp — Entry point and C++20 engine modules.
+        control/ — 15 cpp/hpp — MCP protocol, local transports, and command queue.
+        core/ — 13 cpp/hpp — CLI, reverse-Z camera, reports, and shared utilities.
+        editor/ — 22 cpp/hpp — Project Hub, Workspace, project and file operations.
+        rhi/ — 18 cpp/hpp — Vulkan resources, synchronization, presentation, and readback.
+        sandbox/ — 34 cpp/hpp — Manifests, passes, reflection, simulation, and asset loading.
+      tests/ — 1 cpp/hpp, 3 other — Editor and MCP transport tests.
 
 <!-- AUTO-ARCH:END -->
