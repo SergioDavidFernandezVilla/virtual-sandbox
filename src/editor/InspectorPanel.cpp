@@ -78,11 +78,26 @@ bool textFile(const fs::path& path) {
 }
 }
 
-void InspectorPanel::outliner(const std::string& title, Experiment* experiment, const fs::path& active,
+void InspectorPanel::outliner(const std::string& title, Experiment* experiment, SceneEditor& scene, const fs::path& active,
     const ContentBrowserPanel& browser, bool& visible, std::optional<EditorAction>& action) {
     if (!visible)
         return;
     if (ImGui::Begin("Outliner", &visible)) {
+        if (scene.document) {
+            if (!ImGui::BeginTabBar("##outliner-tabs")) {
+                ImGui::End();
+                return;
+            }
+            if (ImGui::BeginTabItem("Hierarchy")) {
+                hierarchy_.draw(scene);
+                ImGui::EndTabItem();
+            }
+            if (!ImGui::BeginTabItem("Pipeline")) {
+                ImGui::EndTabBar();
+                ImGui::End();
+                return;
+            }
+        }
         ImGui::TextWrapped("%s", title.c_str());
         if (ImGui::TreeNodeEx("Experiments", ImGuiTreeNodeFlags_DefaultOpen)) {
             for (const auto& relative : browser.experiments()) {
@@ -91,7 +106,7 @@ void InspectorPanel::outliner(const std::string& title, Experiment* experiment, 
                     browser.root().filename();
                 const auto key = pathText(relative);
                 ImGui::PushID(key.c_str());
-                if (ImGui::Selectable(pathText(label).c_str(), path == active, ImGuiSelectableFlags_AllowDoubleClick) &&
+                if (ImGui::Selectable(pathText(isScenePath(path) ? path.filename() : label).c_str(), path == active, ImGuiSelectableFlags_AllowDoubleClick) &&
                     ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
                     action = EditorAction{EditorActionKind::loadExperiment, path};
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
@@ -117,6 +132,10 @@ void InspectorPanel::outliner(const std::string& title, Experiment* experiment, 
                     ImGui::BulletText("%s (%u elements)", name.c_str(), buffer.count);
                 ImGui::TreePop();
             }
+        }
+        if (scene.document) {
+            ImGui::EndTabItem();
+            ImGui::EndTabBar();
         }
     }
     ImGui::End();
@@ -161,12 +180,21 @@ void InspectorPanel::inspectFile(const fs::path& root, const fs::path& selection
         ImGuiInputTextFlags_ReadOnly);
 }
 
-void InspectorPanel::draw(Experiment* experiment, const ContentBrowserPanel& browser, bool& visible) {
-    if (!visible)
+void InspectorPanel::draw(Experiment* experiment, const ContentBrowserPanel& browser, SceneEditor& scene, bool& visible) {
+    if (!visible) {
+        if (scene.document)
+            scene.document->commands.cancelPreview(PreviewSource::inspector);
         return;
+    }
     if (ImGui::Begin("Inspector", &visible)) {
-        inspectFile(browser.root(), browser.selected());
-        if (experiment) {
+        if (scene.document && scene.document->scene.contains(scene.selected)) {
+            inspectEntity(scene);
+        } else {
+            inspectFile(browser.root(), browser.selected());
+        }
+        if (!scene.error.empty())
+            ImGui::TextWrapped("%s", scene.error.c_str());
+        if (experiment && (!scene.document || scene.selected.empty() || !pass_.empty())) {
             ImGui::SeparatorText("Camera");
             cameraControlsPanel(experiment->camera, error_);
             ImGui::SeparatorText("Parameters");
@@ -186,6 +214,8 @@ void InspectorPanel::draw(Experiment* experiment, const ContentBrowserPanel& bro
             if (!reflected)
                 ImGui::TextDisabled("This experiment has no reflected parameters.");
         }
+    } else if (scene.document) {
+        scene.document->commands.cancelPreview(PreviewSource::inspector);
     }
     ImGui::End();
 }

@@ -2,6 +2,7 @@
 #include "core/GpuTimings.hpp"
 #include "core/ParamValue.hpp"
 #include "core/Report.hpp"
+#include "scene/SceneOps.hpp"
 #include <array>
 #include <map>
 #include <optional>
@@ -9,7 +10,7 @@
 namespace vsb {
 struct LoadExperiment { std::string path; };
 struct ReloadExperiment { bool reloadAssets = false; };
-struct GetState {};
+struct GetState { bool includeScene = false; };
 struct SetParams { std::string pass; std::map<std::string, ParamValue> values; };
 struct SetCamera {
     std::optional<std::array<float, 3>> pos;
@@ -23,9 +24,13 @@ struct StepAndCapture {
     bool resetSim = false;
 };
 struct GetGpuTimings {};
+struct SceneUndo {};
+struct SceneRedo {};
+struct SceneSave { std::optional<std::string> path; };
+using SceneCommand = std::variant<BatchCommand, SceneUndo, SceneRedo, SceneSave>;
 
 using ControlRequest = std::variant<LoadExperiment, ReloadExperiment, GetState, SetParams, SetCamera,
-                                    StepAndCapture, GetGpuTimings>;
+                                    StepAndCapture, GetGpuTimings, SceneCommand>;
 
 struct ControlError { std::string message; };
 struct LoadResult {
@@ -55,7 +60,23 @@ struct BufferState {
     std::string source;
 };
 struct ProjectState { std::string name; std::string root; };
+struct EntityState {
+    SceneEntity entity;
+    glm::vec3 worldPosition;
+};
+struct EcsState {
+    std::string path;
+    bool dirty = false;
+    std::size_t undoDepth = 0, redoDepth = 0;
+    std::vector<EntityState> entities;
+};
+struct SceneCommandResult {
+    bool dirty;
+    std::size_t undoDepth, redoDepth;
+    std::vector<std::string> created;
+};
 struct SceneState {
+    std::optional<EcsState> scene;
     std::optional<ProjectState> project;
     std::string experiment;
     std::array<std::uint32_t, 2> resolution{};
@@ -82,5 +103,5 @@ struct TimingResult {
 };
 
 using ControlReply = std::variant<ControlError, LoadResult, SceneState, ParamsResult, CameraState,
-                                  CaptureResult, TimingResult>;
+                                  CaptureResult, TimingResult, SceneCommandResult>;
 }

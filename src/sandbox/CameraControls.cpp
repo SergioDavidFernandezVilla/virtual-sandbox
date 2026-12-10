@@ -2,11 +2,11 @@
 #include <imgui.h>
 
 namespace vsb {
-void cameraControls(Camera& camera, float delta, bool shortcuts, bool hover, bool left, bool middle, bool right) {
+void cameraControls(Camera& camera, float delta, bool shortcuts, bool hover, bool left, bool middle, bool right, bool resetShortcut) {
     const auto& io = ImGui::GetIO();
     if (shortcuts && ImGui::IsKeyPressed(ImGuiKey_C, false))
         camera.setMode(camera.mode() == CameraMode::orbit ? CameraMode::free : CameraMode::orbit);
-    if (shortcuts && !io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_R, false))
+    if (shortcuts && resetShortcut && !io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_R, false))
         camera.reset();
 
     const auto mouse = io.MouseDelta;

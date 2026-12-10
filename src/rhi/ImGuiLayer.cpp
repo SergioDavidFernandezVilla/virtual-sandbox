@@ -2,6 +2,7 @@
 #include "core/PathText.hpp"
 #include <SDL3/SDL_stdinc.h>
 #include <imgui.h>
+#include <ImGuizmo.h>
 #include <backends/imgui_impl_sdl3.h>
 #include <backends/imgui_impl_vulkan.h>
 
@@ -151,6 +152,7 @@ void ImGuiLayer::begin() {
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
+    ImGuizmo::BeginFrame();
 }
 
 void ImGuiLayer::render(VkCommandBuffer commands, VkImageView target, VkExtent2D extent) {

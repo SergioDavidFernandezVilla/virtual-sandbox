@@ -1,4 +1,5 @@
 #include "editor/ContentBrowserPanel.hpp"
+#include "scene/SceneSerializer.hpp"
 #include "core/PathText.hpp"
 #include <imgui.h>
 #include <algorithm>
@@ -48,13 +49,16 @@ void ContentBrowserPanel::refresh() {
             const auto relative = it->path().lexically_relative(root_);
             if (it->is_directory(error) && !AssetOps::resolve(root_, relative))
                 it.disable_recursion_pending();
-            if (!error && relative.filename() == "experiment.toml" && it->is_regular_file(error) &&
+            if (!error && (relative.filename() == "experiment.toml" || isScenePath(relative)) && it->is_regular_file(error) &&
                 AssetOps::resolve(root_, relative))
                 experiments_.push_back(relative);
         }
     }
     if (AssetOps::resolve(root_, "experiment.toml") && fs::is_regular_file(root_ / "experiment.toml", error))
         experiments_.emplace_back("experiment.toml");
+    for (const auto& entry : entries({}))
+        if (!entry.directory && entry.relative.filename() != "project.vsb.toml" && isScenePath(entry.relative))
+            experiments_.push_back(entry.relative);
     std::ranges::sort(experiments_);
 }
 
@@ -174,7 +178,7 @@ void ContentBrowserPanel::list(std::optional<EditorAction>& action) {
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
                 if (entry.directory)
                     navigate(entry.relative);
-                else if (filename == "experiment.toml")
+                else if (filename == "experiment.toml" || (filename != "project.vsb.toml" && isScenePath(entry.relative)))
                     action = EditorAction{EditorActionKind::loadExperiment, root_ / selected_};
             }
         }

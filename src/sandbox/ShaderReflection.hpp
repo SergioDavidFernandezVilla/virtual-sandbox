@@ -32,6 +32,7 @@ struct ShaderLayout {
     std::vector<ResourceBinding> resources;
     std::optional<UniformBinding> paramBinding;
     std::optional<UniformBinding> cameraBinding;
+    std::optional<UniformBinding> sceneObjectsBinding, sceneLightsBinding;
     std::uint32_t paramBytes = 0;
     std::vector<ParamMember> members;
     std::uint32_t pushBytes = 0;

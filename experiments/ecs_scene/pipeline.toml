@@ -1,0 +1,13 @@
+[meshes]
+cube = { path = "cube.gltf" }
+
+[[pass]]
+name = "draw_scene"
+type = "graphics"
+source = "scene"
+vertex = "scene.vert"
+fragment = "scene.frag"
+depth = true
+cull = "none"
+clear_color = [0.045, 0.055, 0.075, 1.0]
+outputs = ["final"]

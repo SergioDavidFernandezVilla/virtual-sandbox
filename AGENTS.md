@@ -4,11 +4,13 @@ C++20, Vulkan 1.3, target `virtualSandbox`, namespace `vsb`.
 
 ## Repository map
 
+- Read [.agents/skills/vsb-architecture/SKILL.md](.agents/skills/vsb-architecture/SKILL.md) before exploring the repository. Keep it synchronized with `python scripts/sync_arch_skill.py`.
 - `src/main.cpp` connects the CLI, engine, and reporting.
 - `src/core/` contains the CLI, reverse-Z camera, JSON reporting, and LIFO destruction.
 - `src/rhi/` owns GPU objects, synchronization, presentation, and readback.
 - `src/control/` contains the MCP protocol, stdio and local TCP transports, and the queue to the main thread.
 - `src/editor/` contains the Project Hub, Workspace, projects, and file operations.
+- `src/scene/` isolates EnTT, hierarchy, TOML, picking, and undo/redo from ImGui and Vulkan.
 - `src/sandbox/` contains reflection, compute and graphics passes, simulation, glTF loading, textures, and binary buffers.
 - `experiments/` contains manifests and shaders. See [SANDBOX_SPEC.md](SANDBOX_SPEC.md) to create an experiment.
 - `cmake/Dependencies.cmake` pins dependency versions.
@@ -49,10 +51,16 @@ Use the `release` preset for both CMake commands when building Release.
 
 - Open a persistent window with `./build/debug/virtualSandbox.exe --listen`. Use `--headless --listen` to serve without a window. The listener stays open when a client disconnects in either mode.
 - Use `mcp.example.json` from the repository root or configure the executable with an absolute path in your client. The example uses `--mcp-attach 127.0.0.1:7777 --fallback-headless`. You can also use the direct `--mcp --headless` mode.
-- See the seven tools in [SANDBOX_SPEC.md](SANDBOX_SPEC.md). In MCP mode, reserve stdout for JSON-RPC and write one message per line. Close the window or press Ctrl+C or Ctrl+Break to stop the listener.
+- See the eight tools in [SANDBOX_SPEC.md](SANDBOX_SPEC.md). In MCP mode, reserve stdout for JSON-RPC and write one message per line. Close the window or press Ctrl+C or Ctrl+Break to stop the listener.
 - From PowerShell 7, run `./tests/mcp_stdio.ps1` after building Debug. It verifies the tool catalog, live edits, `build/m4_mcp.png`, GPU timings, and shutdown on EOF.
 - Run `python tests/mcp_attach.py` to test persistence, concurrent clients, and fallback on loopback.
 - Run `python tests/mcp_assets.py` to verify the MCP catalog, texture and SSBO metadata, and forced reload.
+
+## ECS scenes
+
+- Open `experiments/ecs_scene/scene.vsb.toml` with `--run` or `load_experiment`. Pass `include_scene: true` to `get_state` to inspect entities.
+- All edits use `CommandBus` with stable IDs. Use `scene_command` for MCP batches and run `python tests/mcp_scene.py` to verify the workflow.
+- Run `ctest --test-dir build/debug --output-on-failure` to test the ECS and editor. The `virtualSandbox_scene_tests` target runs without a GPU.
 
 ## Rules
 

@@ -1,13 +1,14 @@
 #include "sandbox/ExperimentPass.hpp"
+#include "sandbox/SceneGpu.hpp"
 #include <algorithm>
 #include <cstring>
 
 namespace vsb {
 ExperimentPass::ExperimentPass(const VulkanContext& gpu, VkDescriptorPool pool, const Manifest& manifest,
     const PassSpec& spec, PassShaders shaders, ShaderLayout reflected, GpuResources& resources,
-    VkExtent2D scene, const GpuMesh* mesh)
+    VkExtent2D scene, const GpuMesh* mesh, const SceneGpu* sceneGpu)
     : name(spec.name), layout(std::move(reflected)), once(spec.once), gpu_(gpu), extent_(scene),
-      uses_(bindResources(manifest, spec, layout, resources)), graphics_(spec.graphics), mesh_(mesh) {
+      uses_(bindResources(manifest, spec, layout, resources)), graphics_(spec.graphics), mesh_(mesh), scene_(sceneGpu) {
     for (const auto& output : spec.outputs) {
         const auto image = resources.images.find(output);
         if (image != resources.images.end()) {
@@ -96,14 +97,28 @@ void ExperimentPass::record(VkCommandBuffer commands, const Camera& camera, floa
     const auto bindPoint = graphics_ ? VK_PIPELINE_BIND_POINT_GRAPHICS : VK_PIPELINE_BIND_POINT_COMPUTE;
     vkCmdBindPipeline(commands, bindPoint, pipeline_);
     vkCmdBindDescriptorSets(commands, bindPoint, pipelineLayout_, 0, 1, &descriptor_, 0, nullptr);
-    if (layout.pushBytes) {
-        const PassGlobals globals{{extent_.width, extent_.height}, time, delta, frame};
-        vkCmdPushConstants(commands, pipelineLayout_, layout.pushStages, 0, layout.pushBytes, &globals);
-    }
-    if (graphics_)
-        drawMesh(commands, color_->images[color_->current], depth_.image ? &depth_ : nullptr, *graphics_, *mesh_);
-    else
+    PassGlobals globals{{extent_.width, extent_.height}, time, delta, frame};
+    const auto pushGlobals = [&] {
+        if (layout.pushBytes)
+            vkCmdPushConstants(commands, pipelineLayout_, layout.pushStages, 0, layout.pushBytes, &globals);
+    };
+    if (graphics_) {
+        beginGraphics(commands, color_->images[color_->current], depth_.image ? &depth_ : nullptr, *graphics_);
+        if (graphics_->sceneSource) {
+            for (const auto* mesh : scene_->draws()) {
+                pushGlobals();
+                mesh->draw(commands);
+                ++globals.object_index;
+            }
+        } else {
+            pushGlobals();
+            mesh_->draw(commands);
+        }
+        vkCmdEndRendering(commands);
+    } else {
+        pushGlobals();
         vkCmdDispatch(commands, groups_[0], groups_[1], groups_[2]);
+    }
     for (const auto& use : uses_) {
         if (use.alternate)
             use.image->current ^= 1u;

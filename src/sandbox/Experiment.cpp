@@ -19,7 +19,7 @@ std::vector<std::string> passNames(const Manifest& manifest) {
 }
 
 Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExtent2D extent, CameraConfig config,
-    TextureCache& cache, const Experiment* previous, bool forceAssets)
+    TextureCache& cache, const Experiment* previous, bool forceAssets, SceneDocument* scene)
     : draw(gpu, extent), name(manifest.name), camera(config), profiler(gpu, passNames(manifest)),
       resources_(gpu, manifest, draw, cache, previous ? &previous->resources_ : nullptr, forceAssets) {
     std::uint32_t familyCount = 0;
@@ -30,6 +30,8 @@ Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExt
     if (!(family.queueFlags & VK_QUEUE_COMPUTE_BIT) && std::ranges::any_of(manifest.passes,
         [](const PassSpec& pass) { return !pass.graphics; }))
         throw std::runtime_error("The graphics queue does not support compute experiments");
+    if (scene)
+        scene_ = std::make_unique<SceneGpu>(gpu, manifest, *scene);
     ShaderCompiler compiler;
     std::vector<ShaderLayout> layouts;
     std::map<VkDescriptorType, std::uint32_t> counts;
@@ -40,13 +42,19 @@ Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExt
             reflected = mergeLayouts(std::move(reflected), reflectShader(*shaders.fragment, spec), spec);
         for (const auto& binding : reflected.resources)
             ++counts[binding.type];
+        if (!scene_ && (reflected.sceneObjectsBinding || reflected.sceneLightsBinding))
+            throw ExperimentError({displayPath(manifest.path), spec.line, "SceneObjects and SceneLights require a scene"});
+        if (reflected.sceneObjectsBinding)
+            ++counts[VK_DESCRIPTOR_TYPE_STORAGE_BUFFER];
+        if (reflected.sceneLightsBinding)
+            ++counts[VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER];
         if (reflected.paramBinding)
             ++counts[VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER];
         if (reflected.cameraBinding)
             ++counts[VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER];
         layouts.push_back(std::move(reflected));
 
-        if (spec.graphics && !meshes_.contains(spec.graphics->mesh)) {
+        if (spec.graphics && !spec.graphics->sceneSource && !meshes_.contains(spec.graphics->mesh)) {
             const auto& path = manifest.meshes.at(spec.graphics->mesh);
             meshes_.emplace(spec.graphics->mesh, std::make_unique<GpuMesh>(gpu, loadMesh(path)));
         }
@@ -65,9 +73,9 @@ Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExt
     cleanup_.push([device = gpu.device, pool] { vkDestroyDescriptorPool(device, pool, nullptr); });
     for (std::size_t i = 0; i < manifest.passes.size(); ++i) {
         const auto& spec = manifest.passes[i];
-        auto* mesh = spec.graphics ? meshes_.at(spec.graphics->mesh).get() : nullptr;
+        const auto* mesh = spec.graphics && !spec.graphics->sceneSource ? meshes_.at(spec.graphics->mesh).get() : nullptr;
         passes.push_back(std::make_unique<ExperimentPass>(gpu, pool, manifest, spec, compile(compiler, spec),
-                                                         std::move(layouts[i]), resources_, extent, mesh));
+                                                         std::move(layouts[i]), resources_, extent, mesh, scene_.get()));
     }
 
 }
@@ -77,6 +85,8 @@ void Experiment::record(std::size_t slot, VkCommandBuffer commands, float delta,
         resources_.reset(commands, explicitReset_);
         explicitReset_ = false;
     }
+    if (scene_)
+        scene_->prepareFrame();
     profiler.begin(slot, commands);
     const auto time = headless ? static_cast<float>(simulationFrame_) * delta : time_;
     for (std::size_t i = 0; i < passes.size(); ++i) {
@@ -88,6 +98,7 @@ void Experiment::record(std::size_t slot, VkCommandBuffer commands, float delta,
         profiler.endPass(slot, commands);
     }
     rendered_ = true;
+    recordedCamera_ = camera.state();
     ++simulationFrame_;
     time_ += delta;
 }

@@ -106,8 +106,7 @@ VkPipeline graphicsPipeline(const VulkanContext& gpu, VkPipelineLayout layout, c
     return handle;
 }
 
-void drawMesh(VkCommandBuffer commands, GpuImage& color, GpuImage* depth, const GraphicsSpec& spec,
-    const GpuMesh& mesh) {
+void beginGraphics(VkCommandBuffer commands, GpuImage& color, GpuImage* depth, const GraphicsSpec& spec) {
     const auto colorAccess = spec.clear ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT :
         VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
     imageBarrier(commands, color, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -150,7 +149,5 @@ void drawMesh(VkCommandBuffer commands, GpuImage& color, GpuImage* depth, const 
     const VkRect2D scissor{{0, 0}, color.extent};
     vkCmdSetViewport(commands, 0, 1, &viewport);
     vkCmdSetScissor(commands, 0, 1, &scissor);
-    mesh.draw(commands);
-    vkCmdEndRendering(commands);
 }
 }

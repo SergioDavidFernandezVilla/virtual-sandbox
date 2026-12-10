@@ -30,6 +30,7 @@ void EditorWorkspace::enter(const Project* project, const fs::path& config, cons
     viewport = {};
     viewportPanel_ = {};
     inspector_ = {};
+    scene_ = {};
     saveRequested_ = false;
 }
 
@@ -79,6 +80,8 @@ void EditorWorkspace::menu(Experiment* experiment, const std::string& title, std
     if (!ImGui::BeginMainMenuBar())
         return;
     if (ImGui::BeginMenu("File")) {
+        if (ImGui::MenuItem("Save Scene", "Ctrl+S", false, scene_.document != nullptr))
+            scene_.edit([&](CommandBus&) { save_scene(*scene_.document, scene_.document->path); });
         if (ImGui::MenuItem("New Project..."))
             action = EditorAction{EditorActionKind::newProject};
         if (ImGui::MenuItem("Open Project..."))
@@ -119,7 +122,19 @@ void EditorWorkspace::menu(Experiment* experiment, const std::string& title, std
 void EditorWorkspace::draw(const Project* project, SandboxRuntime& runtime, Report& report,
     const TcpStatus* listener, bool mcp, std::uint64_t texture, float delta, std::optional<EditorAction>& action) {
     auto* experiment = runtime.active() ? &runtime.experiment() : nullptr;
-    const std::string title = project ? project->name : "Standalone";
+    if (runtime.scene() != scene_.document) {
+        scene_ = {};
+        scene_.document = runtime.scene();
+        viewportPanel_.resetSceneInput();
+    }
+    if (scene_.document && !scene_.document->scene.contains(scene_.selected))
+        scene_.selected.clear();
+    std::string title = project ? project->name : "Standalone";
+    if (scene_.document) {
+        title += " / " + scene_.document->name;
+        if (scene_.document->commands.dirty_since_save())
+            title += " *";
+    }
     menu(experiment, title, action);
     if (!ImGui::GetIO().WantTextInput && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
         if (ImGui::IsKeyPressed(ImGuiKey_F5, false))
@@ -129,9 +144,9 @@ void EditorWorkspace::draw(const Project* project, SandboxRuntime& runtime, Repo
     }
     const bool selectContent = buildLayout_;
     dockspace();
-    viewportPanel_.draw(experiment, texture, delta, visible_[0], viewport, action);
-    inspector_.outliner(title, experiment, runtime.path(), browser_, visible_[1], action);
-    inspector_.draw(experiment, browser_, visible_[2]);
+    viewportPanel_.draw(experiment, texture, delta, visible_[0], viewport, action, scene_);
+    inspector_.outliner(title, experiment, scene_, runtime.path(), browser_, visible_[1], action);
+    inspector_.draw(experiment, browser_, scene_, visible_[2]);
     if (selectContent)
         ImGui::SetNextWindowFocus();
     browser_.draw(title, visible_[3], action);

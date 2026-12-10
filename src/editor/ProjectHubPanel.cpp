@@ -1,4 +1,5 @@
 #include "editor/ProjectHubPanel.hpp"
+#include "scene/SceneSerializer.hpp"
 #include "core/PathText.hpp"
 #include "editor/AssetOps.hpp"
 #include <SDL3/SDL_dialog.h>
@@ -64,10 +65,15 @@ void ProjectHubPanel::enter(const ProjectManager& manager, Focus focus) {
         root = fs::current_path() / "experiments";
     fs::directory_iterator it(root, error), end;
     for (; it != end && !error; it.increment(error)) {
-        const auto entry = it->path() / "experiment.toml";
         std::error_code typeError;
-        if (fs::is_regular_file(entry, typeError))
-            standalone_.push_back(entry);
+        if (!it->is_directory(typeError))
+            continue;
+        fs::directory_iterator candidate(it->path(), typeError);
+        for (; candidate != end && !typeError; candidate.increment(typeError)) {
+            const auto& path = candidate->path();
+            if ((path.filename() == "experiment.toml" || isScenePath(path)) && candidate->is_regular_file(typeError))
+                standalone_.push_back(path);
+        }
     }
     std::ranges::sort(standalone_);
 }

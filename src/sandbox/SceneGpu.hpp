@@ -1,0 +1,56 @@
+#pragma once
+#include "sandbox/MeshLoader.hpp"
+#include "scene/SceneSerializer.hpp"
+#include <map>
+
+namespace vsb {
+struct alignas(16) GpuSceneObject {
+    glm::mat4 model{1};
+    glm::mat4 inv_model{1};
+    glm::vec4 base_color{1};
+    glm::uvec4 meta{0};
+};
+static_assert(sizeof(GpuSceneObject) == 160 && offsetof(GpuSceneObject, meta) == 144);
+
+struct alignas(16) GpuSceneLight {
+    glm::vec4 position_type{0};
+    glm::vec4 color_intensity{0};
+    glm::vec4 range{0};
+};
+using GpuSceneLights = std::array<GpuSceneLight, 8>;
+static_assert(sizeof(GpuSceneLights) == 384);
+
+struct Manifest;
+class SceneGpu {
+public:
+    SceneGpu(const VulkanContext& gpu, const Manifest& pipeline, SceneDocument& scene);
+    ~SceneGpu();
+    void prepareMesh(const std::string& name);
+    void prepareFrame();
+    std::filesystem::path meshPath(const std::string& name) const;
+    const std::vector<const GpuMesh*>& draws() const { return draws_; }
+    VkDescriptorBufferInfo objects() const;
+    VkDescriptorBufferInfo lights() const;
+    bool needsFrame() const { return revision_ != document_.scene.revision(); }
+    SceneDocument& document() const { return document_; }
+
+private:
+    struct Buffer {
+        VkBuffer handle = VK_NULL_HANDLE;
+        VmaAllocation allocation = nullptr;
+        void* mapped = nullptr;
+        VkDeviceSize bytes = 0;
+    };
+    Buffer allocate(VkBufferUsageFlags usage, VkDeviceSize bytes);
+    void release(Buffer& buffer);
+    void upload(Buffer& buffer, const void* data, VkDeviceSize bytes);
+    const VulkanContext& gpu_;
+    SceneDocument& document_;
+    std::map<std::string, std::filesystem::path> aliases_;
+    std::map<std::string, std::unique_ptr<GpuMesh>> meshes_;
+    std::vector<const GpuMesh*> draws_;
+    Buffer objects_, lights_;
+    VkDeviceSize objectBytes_ = sizeof(GpuSceneObject);
+    std::size_t revision_ = 0;
+};
+}

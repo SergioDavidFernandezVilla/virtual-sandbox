@@ -20,7 +20,37 @@ far = 200.0
 
 `resolution` contains two positive integers. In headless mode, `--width` and `--height` can override either dimension. In the editor, they set the initial window size and the viewport determines the render size. The optional camera uses the example's values by default. `mode` accepts `orbit` and `free`. `fov` specifies the vertical field of view in degrees. Headless runs use the camera values from TOML. `--camera x,y,z:tx,ty,tz` overrides the position and target.
 
-In windowed mode, drag with the left mouse button to orbit, use the middle button or Shift+left to pan the target, and scroll to zoom. In free mode, hold the right mouse button and use WASD and Q/E. Hold Shift to move faster. Press C to switch modes and R to reset the camera. ImGui also provides a mode selector and a reset button. Camera controls receive input over the viewport or during a drag that began inside it.
+In windowed mode, drag with the left mouse button to orbit, use the middle button or Shift+left to pan the target, and scroll to zoom. In free mode, hold the right mouse button and use WASD and Q/E. Hold Shift to move faster. Press C to switch modes and R to reset the camera in experiments without ECS. ImGui also provides a mode selector and a reset button. Camera controls receive input over the viewport or during a drag that began inside it.
+
+## ECS scenes (`.vsb.toml`)
+
+Open a scene with `--run experiments/ecs_scene/scene.vsb.toml`, from the Content Browser, or with `load_experiment`. `[scene]` requires `name`. The default resolution is 1280×720, and the camera uses the fields above. `pipeline` points to a TOML file relative to the scene. If omitted, declare resources and passes in the scene file.
+
+```toml
+[scene]
+name = "scene"
+pipeline = "pipeline.toml"
+
+[[entity]]
+id = "base"
+mesh = "cube"
+scale = [2.0, 0.25, 2.0]
+
+[[entity]]
+id = "object"
+name = "Object"
+parent = "base"
+pos = [0.0, 3.0, 0.0]
+rot = [0.0, 35.0, 0.0]
+mesh = "cube"
+color = [0.85, 0.35, 0.2, 1.0]
+```
+
+Each `id` is unique and stable. An empty `parent` marks a root entity. The world matrix multiplies the parent's world matrix by the local TRS with XYZ Euler rotations in degrees. `mesh` accepts a `[meshes]` alias or a scene-relative GLB or glTF path. `visible` defaults to `true`, and `color` is linear RGBA. `light` accepts `type` (`directional` or `point`), RGB `color`, `intensity`, and `range`. A directional light points along its local negative Z axis.
+
+Use **Hierarchy** to select, duplicate, rename, delete, or drag an entity onto a new parent. Drop it in the area below the hierarchy to make it a root entity. Use **Inspector** to edit TRS and components. Click in the viewport to select the nearest mesh. Q selects without a gizmo, W translates, E rotates, and R scales. Use **Local / World** to change spaces, Ctrl+Z to undo, Ctrl+Y or Ctrl+Shift+Z to redo, and Ctrl+S to save. Each TRS drag adds one entry to the history shared with MCP.
+
+An ECS graphics pass uses `source = "scene"` or omits `mesh`. It draws all visible meshes and exposes the object index in `Globals.object_index` at byte offset 20. `SceneObjects` is an automatic `std430` SSBO with 160-byte elements (`mat4 model`, `mat4 inv_model`, `vec4 base_color`, `uvec4 meta`). `meta.x` is the entity index and `meta.y` is the active light count. `SceneLights` is an automatic `std140` UBO with eight 48-byte elements (`vec4 position_type`, `vec4 color_intensity`, `vec4 range`). `position_type.w` is 0 for a directional light and 1 for a point light. `color_intensity.w` stores intensity and `range.x` stores range.
 
 ## Persistent resources
 
@@ -118,7 +148,7 @@ layout(push_constant) uniform Globals {
     float time;
     float delta_time;
     uint frame;
-    uint _pad0, _pad1, _pad2;
+    uint object_index, _pad1, _pad2;
 } globals;
 ```
 
@@ -174,15 +204,20 @@ After `tools/list`, call `tools/call` with `params: {"name":"…","arguments":{�
 
 | Tool | Arguments and result |
 |---|---|
-| `load_experiment` | `{"path":"experiments/gltf_viewer/experiment.toml"}` → name, passes, and errors. Headless mode renders one frame on load. |
+| `load_experiment` | `{"path":"experiments/gltf_viewer/experiment.toml"}` → name, passes, and errors. Accepts `.vsb.toml` scenes. Headless mode renders one frame on load. |
 | `reload_experiment` | `{"reload_assets":false}` → recompiles and preserves compatible values. Set it to `true` to reload all assets. A failure leaves the last valid experiment active. |
-| `get_state` | `{}` → experiment, resolution, frame counter, camera, parameters, asset metadata, and `project` (`{"name":"…","root":"…"}` or `null`). |
+| `get_state` | `{}` → experiment, resolution, frame counter, camera, parameters, asset metadata, `scene` with `{"include_scene":true}`, and `project` (`{"name":"…","root":"…"}` or `null`). |
 | `set_params` | `{"pass":"draw_mesh","values":{"roughness":0.75}}` → `applied` and `invalid`. Valid entries are applied even if other entries fail. |
 | `set_camera` | `{"pos":[0,2,5],"target":[0,0,0],"fov":55,"mode":"orbit"}` → updated camera. All fields are optional. |
 | `step_and_capture` | `{"frames":3,"out":"build/m4_mcp.png","reset_sim":false}` → frame counter, PNG, GPU timings, and diagnostics. `frames` defaults to 1 and `out` is optional. |
 | `get_gpu_timings` | `{}` → `last` and `avg_30` with total and per-pass timings in ms, plus `samples` in the measurement window. |
+| `scene_command` | `{"ops":[{"op":"create","parent":"object","mesh":"cube"}]}` → `created`, `dirty`, `undo_depth`, and `redo_depth`. |
 
-Headless mode advances only when loading or calling `step_and_capture`. `reset_sim: true` resets the simulation before stepping the requested frames. In windowed mode, interactive frames advance the counter while the simulation is playing. While paused, **Step +1** advances one frame. Captures read `DrawImage` without the ImGui overlay.
+`get_state.scene` includes `path`, `dirty`, history depth, and `entities`. Each entity contains `id`, `name`, `parent`, `pos`, `rot`, `scale`, `world_pos`, and `mesh`.
+
+`scene_command.ops` applies a batch atomically and records one history entry. `create` accepts the TOML entity fields and generates an ID if omitted. `delete` removes the subtree. `reparent` accepts `parent: ""` to make an entity a root and `keep_world: true` when the world matrix can be expressed as local TRS. `set_transform` edits `pos`, `rot`, or `scale`, and `set_metadata` edits `name`. `set_mesh` accepts `mesh`, `color`, and `visible`. `mesh: null` removes the component. `set_light` accepts `light` as an object with partial fields or `null` to remove the component. Send `undo`, `redo`, or `save` as the only operation in a batch. `save` accepts an optional `path` relative to the project or working directory.
+
+Headless mode advances only when loading or calling `step_and_capture`. `reset_sim: true` resets the simulation before stepping the requested frames. In windowed mode, interactive frames advance the counter while the simulation is playing. While paused, **Step +1** advances one frame. ECS scenes also redraw when entities are edited or the camera moves. Captures read `DrawImage` without the ImGui overlay.
 
 GPU timings measure pass execution. Skipped `once` passes contribute zero in those frames to the moving average. If the queue lacks timestamp support, timings are zero. The CLI report preserves the average per execution of each pass.
 
@@ -194,6 +229,6 @@ GPU timings measure pass execution. Skipped `once` passes contribute zero in tho
 ./build/debug/virtualSandbox.exe --listen 127.0.0.1:7777
 ```
 
-Connect the stdio client with `--mcp-attach 127.0.0.1:7777`. Both options use this address by default and accept `localhost` as an alias. Add `--headless` to the listener to serve without a window. Each client can use the same seven tools. The scene, parameters, and camera are shared across sessions.
+Connect the stdio client with `--mcp-attach 127.0.0.1:7777`. Both options use this address by default and accept `localhost` as an alias. Add `--headless` to the listener to serve without a window. Each client can use the same eight tools. The scene, parameters, and camera are shared across sessions.
 
 Closing a bridge's stdin leaves the listener active. Close the window or press Ctrl+C or Ctrl+Break to stop it. If the bridge starts with `--fallback-headless` and the port is closed, it opens a headless stdio session and writes a notice to stderr.

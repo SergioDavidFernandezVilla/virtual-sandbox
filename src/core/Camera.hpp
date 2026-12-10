@@ -12,6 +12,7 @@ struct CameraConfig {
     float fovDegrees = 60.0f;
     float nearPlane = 0.05f;
     float farPlane = 200.0f;
+    bool operator==(const CameraConfig&) const = default;
 };
 
 struct alignas(16) CameraUBO {
@@ -25,10 +26,16 @@ struct alignas(16) CameraUBO {
 
 static_assert(sizeof(CameraUBO) == 288 && offsetof(CameraUBO, forward_near) == 272);
 
+struct CameraRay { glm::vec3 origin, direction; };
+
 class Camera {
 public:
     explicit Camera(CameraConfig config);
     CameraUBO uniforms(float aspect) const;
+    glm::mat4 view() const;
+    glm::mat4 proj(float aspect) const;
+    glm::mat4 guizmo_proj(float aspect) const;
+    CameraRay screen_to_ray(glm::vec2 uv, float aspect) const;
     CameraMode mode() const { return state_.mode; }
     const CameraConfig& state() const { return state_; }
     void update(CameraConfig config);

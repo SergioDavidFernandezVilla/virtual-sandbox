@@ -1,0 +1,35 @@
+#pragma once
+#include "scene/Components.hpp"
+#include <memory>
+#include <string_view>
+
+namespace vsb {
+class Scene {
+public:
+    Scene();
+    ~Scene();
+    Scene(Scene&&) noexcept;
+    Scene& operator=(Scene&&) noexcept;
+
+    bool contains(const std::string& id) const;
+    SceneEntity entity(const std::string& id) const;
+    const HierarchyComponent& hierarchy(const std::string& id) const;
+    const WorldTransformComponent& world(const std::string& id) const;
+    std::vector<std::string> orderedIds(std::string_view root = {}) const;
+    std::vector<std::string> roots() const;
+    std::string availableId() const;
+
+    void insert(const SceneEntity& entity);
+    void erase(const std::string& id);
+    void replace(const SceneEntity& entity);
+    void reparent(const std::string& child, const std::string& parent, bool keepWorld = false);
+    void update_world_transforms();
+    void setBounds(const std::string& mesh, SceneBounds bounds);
+    std::optional<std::string> pick_entity(glm::vec3 origin, glm::vec3 direction);
+    std::size_t revision() const;
+
+private:
+    struct Storage;
+    std::unique_ptr<Storage> data_;
+};
+}

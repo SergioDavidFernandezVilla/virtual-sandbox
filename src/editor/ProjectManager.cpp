@@ -1,6 +1,7 @@
 #include "editor/ProjectManager.hpp"
 #include "core/PathText.hpp"
 #include "editor/AssetOps.hpp"
+#include "editor/ProjectSkillSync.hpp"
 #include "EmbeddedProjectTemplates.hpp"
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -87,10 +88,12 @@ Project ProjectManager::create(const fs::path& root, std::string_view name, Proj
         throw std::runtime_error("The project folder is already in use.");
     try {
         fillProject(target, name, type);
-        return open(target);
+        auto project = open(target);
+        sync_project_architecture_skill(project.root);
+        return project;
     } catch (...) {
         std::error_code ignored;
-        for (const auto* entry : {"experiments", "assets", "captures", manifestName, ".vsb"})
+        for (const auto* entry : {"experiments", "assets", "captures", manifestName, ".vsb", ".agents"})
             fs::remove_all(target / entry, ignored);
         if (created)
             fs::remove(target, ignored);

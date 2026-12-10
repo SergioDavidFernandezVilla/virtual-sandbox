@@ -1,4 +1,5 @@
 #include "editor/ViewportPanel.hpp"
+#include "editor/SceneEditor.hpp"
 #include "sandbox/CameraControls.hpp"
 #include "sandbox/Experiment.hpp"
 #include <imgui.h>
@@ -52,10 +53,12 @@ void toolbar(Experiment& experiment, ViewportState& state, std::optional<EditorA
 }
 
 void ViewportPanel::draw(Experiment* experiment, std::uint64_t texture, float delta, bool& visible,
-                         ViewportState& state, std::optional<EditorAction>& action) {
+                         ViewportState& state, std::optional<EditorAction>& action, SceneEditor& editor) {
     state.renderedImage = false;
     if (!visible) {
-        std::ranges::fill(dragging_, false);
+        if (editor.document)
+            editor.document->commands.cancelPreview(PreviewSource::gizmo);
+        resetSceneInput();
         return;
     }
     if (ImGui::Begin("Viewport", &visible, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
@@ -63,6 +66,10 @@ void ViewportPanel::draw(Experiment* experiment, std::uint64_t texture, float de
             ImGui::TextDisabled("Open an experiment to render it here.");
         } else {
             toolbar(*experiment, state, action, delta);
+            if (editor.document) {
+                sceneShortcuts(editor);
+                sceneToolbar(editor);
+            }
             const auto available = ImGui::GetContentRegionAvail();
             const ImVec2 area{std::max(available.x, 1.0f), std::max(available.y, 1.0f)};
             const auto scale = ImGui::GetIO().DisplayFramebufferScale;
@@ -89,22 +96,50 @@ void ViewportPanel::draw(Experiment* experiment, std::uint64_t texture, float de
                 ImGui::GetColorU32(ImGuiCol_DockingEmptyBg), 3.0f);
             ImGui::SetCursorScreenPos({origin.x + (area.x - image.x) * 0.5f,
                                        origin.y + (area.y - image.y) * 0.5f});
+            const auto imageOrigin = ImGui::GetCursorScreenPos();
             ImGui::Image(texture, image);
             state.renderedImage = true;
             const auto& io = ImGui::GetIO();
             const bool hovered = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(
-                origin, {origin.x + area.x, origin.y + area.y});
+                imageOrigin, {imageOrigin.x + image.x, imageOrigin.y + image.y});
+            const bool blocked = editor.document &&
+                gizmo(editor, *experiment, {imageOrigin.x, imageOrigin.y, image.x, image.y});
             for (int i = 0; i != 3; ++i) {
                 if (!ImGui::IsMouseDown(i))
                     dragging_[i] = false;
-                else if (hovered && ImGui::IsMouseClicked(i))
+                else if (hovered && !blocked && ImGui::IsMouseClicked(i))
                     dragging_[i] = true;
             }
-            cameraControls(experiment->camera, delta, hovered && !io.WantTextInput,
-                hovered, dragging_[0], dragging_[1], dragging_[2]);
+            if (editor.document) {
+                if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                    picking_ = hovered && !blocked && !io.KeyShift;
+                    orbiting_ = false;
+                }
+                if (blocked || ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+                    picking_ = false;
+                    orbiting_ = !blocked;
+                }
+                if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+                    if (picking_ && hovered && !blocked) {
+                        const glm::vec2 uv{(io.MousePos.x - imageOrigin.x) / image.x,
+                                           (io.MousePos.y - imageOrigin.y) / image.y};
+                        const auto ray = experiment->camera.screen_to_ray(uv, image.x / image.y);
+                        editor.select(editor.document->scene.pick_entity(ray.origin, ray.direction).value_or(""));
+                    }
+                    picking_ = false;
+                }
+            }
+            const bool left = dragging_[0] && (!editor.document || orbiting_ || io.KeyShift);
+            if (!blocked)
+                cameraControls(experiment->camera, delta, hovered && !io.WantTextInput,
+                    hovered, left, dragging_[1], dragging_[2], !editor.document);
+            else
+                std::ranges::fill(dragging_, false);
         }
     } else {
-        std::ranges::fill(dragging_, false);
+        if (editor.document)
+            editor.document->commands.cancelPreview(PreviewSource::gizmo);
+        resetSceneInput();
     }
     ImGui::End();
 }

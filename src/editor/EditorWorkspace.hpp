@@ -26,6 +26,7 @@ private:
     ViewportPanel viewportPanel_;
     ContentBrowserPanel browser_;
     InspectorPanel inspector_;
+    SceneEditor scene_;
     ConsolePanel console_;
     std::array<bool, 5> visible_{true, true, true, true, true};
     bool buildLayout_ = false;

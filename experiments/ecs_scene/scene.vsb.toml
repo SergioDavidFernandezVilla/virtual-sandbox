@@ -1,0 +1,42 @@
+[scene]
+name = "ecs_showcase"
+resolution = [1280, 720]
+pipeline = "pipeline.toml"
+
+[scene.camera]
+mode = "orbit"
+pos = [3.5, 2.6, 5.0]
+target = [0.0, 0.6, 0.0]
+fov = 55.0
+
+[[entity]]
+id = "pedestal"
+name = "Pedestal"
+scale = [2.2, 0.25, 2.2]
+mesh = "cube"
+color = [0.22, 0.24, 0.28, 1.0]
+
+[[entity]]
+id = "hero_cube"
+name = "Hero Cube"
+parent = "pedestal"
+pos = [0.0, 3.0, 0.0]
+rot = [0.0, 35.0, 0.0]
+scale = [0.45, 4.0, 0.45]
+mesh = "cube"
+color = [0.85, 0.35, 0.2, 1.0]
+
+[[entity]]
+id = "satellite"
+name = "Satellite"
+parent = "hero_cube"
+pos = [1.25, 0.55, 0.0]
+scale = [0.3, 0.3, 0.3]
+mesh = "cube"
+color = [0.2, 0.8, 0.9, 1.0]
+
+[[entity]]
+id = "sun"
+name = "Sun Light"
+rot = [-45.0, 35.0, 0.0]
+light = { color = [1.0, 0.96, 0.9], intensity = 2.5 }

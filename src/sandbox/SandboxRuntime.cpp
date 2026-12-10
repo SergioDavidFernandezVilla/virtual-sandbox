@@ -15,27 +15,39 @@ void appendFiles(std::vector<std::filesystem::path>& paths, const Manifest& mani
         if (pass.graphics) {
             paths.push_back(pass.graphics->vertex);
             paths.push_back(pass.graphics->fragment);
-            paths.push_back(manifest.meshes.at(pass.graphics->mesh));
+            if (!pass.graphics->sceneSource)
+                paths.push_back(manifest.meshes.at(pass.graphics->mesh));
         } else {
             paths.push_back(pass.shader);
         }
     }
 }
 }
+Manifest readSandboxManifest(const std::filesystem::path& path, std::unique_ptr<SceneDocument>& scene) {
+    if (!isScenePath(path))
+        return readManifest(path);
+    try {
+        scene = load_scene(path);
+    } catch (const SceneFileError& error) {
+        throw ExperimentError({displayPath(path), error.line, error.what()});
+    }
+    return readManifest(scene->pipeline.empty() ? path : scene->pipeline, scene.get());
+}
+
 VkExtent2D experimentExtent(const Manifest& manifest, const CliOptions& options) {
     return {options.widthSpecified ? options.width : manifest.resolution[0],
             options.heightSpecified ? options.height : manifest.resolution[1]};
 }
 
 SandboxRuntime::SandboxRuntime(const VulkanContext& gpu, const CliOptions& options, Report& report,
-                               const Manifest* initial)
-    : gpu_(gpu), options_(options), report_(report) {
+                               const Manifest* initial, std::unique_ptr<SceneDocument> scene)
+    : gpu_(gpu), options_(options), report_(report), scene_(std::move(scene)) {
     if (!initial)
         return;
     if (!options.headless && options.hotReload)
         watch(*initial, false);
     try {
-        activate(*initial, false);
+        activate(*initial, scene_.get(), false);
     } catch (const ExperimentError& error) {
         report_.shaderErrors.push_back(error.detail);
         throw;
@@ -45,7 +57,7 @@ SandboxRuntime::SandboxRuntime(const VulkanContext& gpu, const CliOptions& optio
     }
 }
 
-void SandboxRuntime::activate(const Manifest& manifest, bool preserve, bool forceAssets) {
+void SandboxRuntime::activate(const Manifest& manifest, SceneDocument* scene, bool preserve, bool forceAssets) {
     auto config = manifest.camera;
     if (options_.camera) {
         const auto& value = *options_.camera;
@@ -54,13 +66,17 @@ void SandboxRuntime::activate(const Manifest& manifest, bool preserve, bool forc
     }
     auto next = std::make_unique<Experiment>(gpu_, manifest,
         viewportExtent_.value_or(experimentExtent(manifest, options_)), config,
-        textures_, preserve ? current_.get() : nullptr, forceAssets);
+        textures_, preserve ? current_.get() : nullptr, forceAssets, scene);
     std::vector<PassTiming> timings;
     std::vector<std::filesystem::path> shaders;
     for (const auto& pass : manifest.passes) {
         timings.push_back({pass.name});
     }
     appendFiles(shaders, manifest);
+    if (scene)
+        for (const auto& id : scene->scene.orderedIds())
+            if (const auto mesh = scene->scene.entity(id).mesh)
+                shaders.push_back(next->sceneGpu()->meshPath(mesh->mesh));
     if (current_) {
         VK_CHECK(vkDeviceWaitIdle(gpu_.device));
         if (preserve)
@@ -80,6 +96,8 @@ void SandboxRuntime::activate(const Manifest& manifest, bool preserve, bool forc
     activeShaders_ = std::move(shaders);
     activeManifest_ = manifest;
     current_ = std::move(next);
+    if (scene)
+        scene->commands.validateMesh([this](const std::string& name) { current_->sceneGpu()->prepareMesh(name); });
 }
 
 void SandboxRuntime::watch(const Manifest& manifest, bool includeActive) {
@@ -101,12 +119,18 @@ bool SandboxRuntime::attempt(const std::filesystem::path& path, bool preserve, b
     const bool watchFiles = !options_.headless && options_.hotReload;
     report_.declarative = true;
     try {
-        const auto manifest = readManifest(path);
+        std::unique_ptr<SceneDocument> next;
+        auto* retained = preserve ? scene_.get() : nullptr;
+        const auto manifest = retained ?
+            readManifest(retained->pipeline.empty() ? retained->source : retained->pipeline, retained) :
+            readSandboxManifest(path, next);
         if (watchFiles && (preserve || !current_))
             watch(manifest, true);
-        activate(manifest, preserve, forceAssets);
+        activate(manifest, retained ? retained : next.get(), preserve, forceAssets);
+        if (!retained)
+            scene_ = std::move(next);
         if (watchFiles)
-            watch(manifest, false);
+            watch(manifest, true);
         report_.logs.push(LogLevel::info, std::string(preserve ? "Reloaded " : "Loaded ") + manifest.name);
         return true;
     } catch (const ExperimentError& error) {
@@ -138,7 +162,7 @@ bool SandboxRuntime::resize(VkExtent2D extent) {
         const auto manifest = *activeManifest_;
         const auto errors = report_.shaderErrors;
         viewportExtent_ = extent;
-        activate(manifest, true);
+        activate(manifest, scene_.get(), true);
         current_->camera.update(camera);
         report_.shaderErrors = errors;
         return true;
@@ -156,6 +180,7 @@ void SandboxRuntime::unload() {
             beforeReplace_();
     }
     current_.reset();
+    scene_.reset();
     activeManifest_.reset();
     viewportExtent_.reset();
     manifestPath_.clear();

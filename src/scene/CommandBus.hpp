@@ -1,0 +1,55 @@
+#pragma once
+#include "scene/Scene.hpp"
+#include "scene/SceneOps.hpp"
+#include <deque>
+#include <functional>
+
+namespace vsb {
+enum class PreviewSource { inspector, gizmo };
+
+class CommandBus {
+public:
+    explicit CommandBus(Scene& scene, std::size_t capacity = 100) : scene_(scene), capacity_(capacity) {}
+    std::vector<std::string> execute(const BatchCommand& ops);
+    std::vector<std::string> execute(const SceneOp& op) { return execute(BatchCommand{op}); }
+    bool undo();
+    bool redo();
+    void clear();
+    bool can_undo() const { return !undo_.empty(); }
+    bool can_redo() const { return !redo_.empty(); }
+    std::size_t undoDepth() const { return undo_.size(); }
+    std::size_t redoDepth() const { return redo_.size(); }
+    bool dirty_since_save() const { return current_ != saved_; }
+    void markSaved() { saved_ = current_; }
+
+    bool previewing(PreviewSource source) const { return preview_ && preview_->source == source; }
+    void preview(PreviewSource source, const std::string& id, const TransformComponent& transform);
+    void finishPreview(PreviewSource source);
+    void cancelPreview();
+    void cancelPreview(PreviewSource source);
+    void validateMesh(std::function<void(const std::string&)> validate) { validateMesh_ = std::move(validate); }
+
+private:
+    using Snapshot = std::vector<SceneEntity>;
+    struct Change { Snapshot before, after; };
+    struct Entry {
+        std::vector<Change> changes;
+        std::size_t before = 0, after = 0;
+    };
+    struct Preview {
+        PreviewSource source;
+        std::string id;
+        TransformComponent before;
+    };
+    void apply(const Snapshot& from, const Snapshot& to);
+    void prepareHistory(const Entry& entry, bool undoing);
+    Change perform(const SceneOp& op);
+
+    Scene& scene_;
+    std::size_t capacity_;
+    std::size_t current_ = 0, saved_ = 0, serial_ = 0;
+    std::deque<Entry> undo_, redo_;
+    std::optional<Preview> preview_;
+    std::function<void(const std::string&)> validateMesh_;
+};
+}
