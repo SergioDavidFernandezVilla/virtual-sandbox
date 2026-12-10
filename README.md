@@ -1,14 +1,14 @@
 # virtualSandbox
 
-Motor gráfico de escritorio para ejecutar experimentos Vulkan definidos con TOML, shaders y assets. Abre un experimento en el editor para ajustar parámetros y editar escenas, o ejecuta el mismo pipeline en modo headless para obtener un PNG y un informe JSON. También puedes controlar una sesión local mediante MCP.
+A desktop graphics engine for running Vulkan experiments defined in TOML, shaders, and assets. Open an experiment in the editor to adjust parameters and edit scenes, or run the same pipeline headlessly to produce a PNG and a JSON report. MCP can also control a local session.
 
-> El editor ECS y los benchmarks de esta guía se verificaron en una revisión local en preparación. La rama de documentación publica la guía y el harness. El ejemplo `ecs_scene`, `scene_command` y las comprobaciones ECS requieren el código de esa revisión.
+> The ECS editor and benchmarks in this guide were verified against a local revision in development. The `ecs_scene` example, `scene_command`, and ECS-specific checks require the code from that revision.
 
-## Inicio rápido en Windows
+## Windows quickstart
 
-Abre **Developer PowerShell x64** de Visual Studio con el compilador C++20, CMake 3.24 o posterior y Ninja en `PATH`. Instala el Vulkan SDK con `VK_LAYER_KHRONOS_validation` y confirma que el equipo expone Vulkan 1.3 con dynamic rendering, Synchronization2, buffer device address y descriptor indexing. El primer configure descarga dependencias fijadas desde GitHub.
+Open **Developer PowerShell x64** for Visual Studio with a C++20 compiler, CMake 3.24 or later, and Ninja on `PATH`. Install the Vulkan SDK with `VK_LAYER_KHRONOS_validation`. The GPU must support Vulkan 1.3, dynamic rendering, Synchronization2, buffer device address, and descriptor indexing. The first configure downloads pinned dependencies from GitHub.
 
-Desde la raíz del repositorio, comprueba la capa, configura y compila:
+From the repository root, verify the validation layer, configure, and build:
 
 ```powershell
 vulkaninfo --summary | Select-String VK_LAYER_KHRONOS_validation
@@ -16,88 +16,88 @@ cmake --preset debug
 cmake --build --preset debug
 ```
 
-Usa el ejecutable que acaba de enlazar CMake. Con el preset Debug y un caché nuevo queda en `build/debug/virtualSandbox.exe`. Si tu caché define `CMAKE_RUNTIME_OUTPUT_DIRECTORY`, ajusta `$exe` al directorio de salida indicado por el build.
+Use the executable CMake just linked. With a fresh Debug cache, it is `build/debug/virtualSandbox.exe`. If your cache sets `CMAKE_RUNTIME_OUTPUT_DIRECTORY`, point `$exe` to the build's actual output directory.
 
 ```powershell
 $exe = './build/debug/virtualSandbox.exe'
 & $exe --help
 & $exe --run experiments/hello_sdf/experiment.toml --headless --frames 5 `
   --out build/hello_sdf.png --report build/hello_sdf.json --quiet
-if ($LASTEXITCODE -ne 0) { throw 'Falló el render headless' }
+if ($LASTEXITCODE -ne 0) { throw 'Headless render failed' }
 Get-Content build/hello_sdf.json
 ```
 
-El resultado esperado es un PNG no uniforme y un JSON con `status: ok`, `frames_rendered: 5`, `shader_errors: []` y `validation_errors: []`. `--out` y `--report` aceptan rutas en directorios existentes. Para Release usa `cmake --preset release` y `cmake --build --preset release`. La capa de validación se habilita en ambas configuraciones.
+Expect a non-uniform PNG and a JSON report with `status: ok`, `frames_rendered: 5`, `shader_errors: []`, and `validation_errors: []`. `--out` and `--report` accept paths in existing directories. For Release, run `cmake --preset release` and `cmake --build --preset release`. Both configurations enable Vulkan validation.
 
-### Editor y proyectos
+### Editor and projects
 
-Ejecuta `& $exe` para abrir el Project Hub. Puedes abrir una demo directamente con `--run`, o crear un proyecto a partir de una plantilla y renderizar su experimento por defecto. Usa un directorio de proyecto nuevo y un directorio de configuración aislado para el ejemplo:
+Run `& $exe` to open the Project Hub. Use `--run` to open a demo directly, or create a project from a template and render its default experiment. Use a new project directory and an isolated configuration directory for this example:
 
 ```powershell
-& $exe --create-project build/quickstart-project --name 'Mi laboratorio' `
+& $exe --create-project build/quickstart-project --name 'My Lab' `
   --template sdf_lab --config-dir build/quickstart-config
 & $exe --project build/quickstart-project --config-dir build/quickstart-config `
   --headless --out build/project.png --report build/project.json --quiet
 ```
 
-Para abrir el Workspace del proyecto, usa `--project` y `--config-dir` en modo ventana. El viewport muestra `DrawImage`, la misma imagen que se usa para capturas. La captura exporta el render del experimento sin la interfaz del editor.
+Use `--project` and `--config-dir` in windowed mode to open the project Workspace. The viewport displays `DrawImage`, which also supplies captures. Captures export the experiment's render without the editor overlay.
 
-| Experimento | Qué demuestra |
+| Experiment | Demonstrates |
 |---|---|
-| [`hello_sdf`](experiments/hello_sdf/experiment.toml) | Raymarching SDF y tonemapping compute |
-| [`sdf_showcase`](experiments/sdf_showcase/experiment.toml) | Raymarching, acabado y posprocesado |
-| [`gpu_sim`](experiments/gpu_sim/experiment.toml) | Simulación de 65 536 partículas por SSBO y acumulación ping-pong |
-| [`gltf_viewer`](experiments/gltf_viewer/experiment.toml) | Carga de glTF y rasterización con profundidad Reverse-Z |
-| [`hdri_data`](experiments/hdri_data/experiment.toml) | Texturas HDR y sRGB, mipmaps y buffers binarios |
-| `ecs_scene` (revisión ECS) | Jerarquía, picking, luces, gizmo y edición con Undo/Redo |
+| [`hello_sdf`](experiments/hello_sdf/experiment.toml) | SDF ray marching and compute tone mapping |
+| [`sdf_showcase`](experiments/sdf_showcase/experiment.toml) | Ray marching, finishing effects, and post-processing |
+| [`gpu_sim`](experiments/gpu_sim/experiment.toml) | 65,536-particle SSBO simulation and ping-pong accumulation |
+| [`gltf_viewer`](experiments/gltf_viewer/experiment.toml) | glTF loading and rasterization with reverse-Z depth |
+| [`hdri_data`](experiments/hdri_data/experiment.toml) | HDR and sRGB textures, mipmaps, and binary buffers |
+| `ecs_scene` (ECS revision) | Hierarchy, picking, lights, a transform gizmo, and undo/redo |
 
-## Arquitectura
+## Architecture
 
 ```mermaid
 flowchart LR
-    CLI[CLI y modos de ejecución] --> Engine[Engine en el hilo principal]
-    RPC[MCP por stdio o TCP loopback] --> Queue[ControlQueue]
+    CLI[CLI and execution modes] --> Engine[Engine on the main thread]
+    RPC[MCP over stdio or TCP loopback] --> Queue[ControlQueue]
     Queue --> Engine
-    Engine --> Editor[Editor SDL3 e ImGui]
+    Engine --> Editor[SDL3 and ImGui editor]
     Engine --> Runtime[SandboxRuntime]
-    Editor --> Scene[Escena ECS y CommandBus]
+    Editor --> Scene[ECS scene and CommandBus]
     Engine --> Scene
     Scene --> Runtime
-    Files[Manifiesto TOML, shaders y assets] --> Runtime
-    Runtime --> Passes[Pases compute y gráficos]
-    Passes --> Vulkan[Vulkan 1.3 y DrawImage]
-    Vulkan --> Viewport[Viewport y swapchain]
-    Vulkan --> Capture[Readback, PNG e informe]
+    Files[TOML manifest, shaders, and assets] --> Runtime
+    Runtime --> Passes[Compute and graphics passes]
+    Passes --> Vulkan[Vulkan 1.3 and DrawImage]
+    Vulkan --> Viewport[Viewport and swapchain]
+    Vulkan --> Capture[Readback, PNG, and report]
 ```
 
-- Los pases se ejecutan en el orden del manifiesto. La reflexión SPIR-V vincula parámetros y recursos y permite iterar shaders sin recompilar el ejecutable C++.
-- La recarga construye un candidato y conserva los parámetros compatibles. Si falla su compilación, el último experimento válido sigue activo. La GPU se sincroniza antes de sustituir recursos que aún pueden estar en uso.
-- El hilo principal ejecuta las acciones del editor y las mutaciones MCP. Eso simplifica la propiedad del estado y hace que una operación larga pueda retrasar las solicitudes siguientes.
+- Passes run in manifest order. SPIR-V reflection binds parameters and resources so shaders can be iterated without rebuilding the C++ executable.
+- Reload builds a candidate and preserves compatible parameters. A compilation failure leaves the last valid experiment active. The engine waits for the GPU before replacing resources that may still be in use.
+- The main thread handles editor actions and MCP mutations. This simplifies state ownership, though a long operation can delay subsequent requests.
 
-Consulta [la arquitectura del motor](docs/ARCHITECTURE.md) y [el contrato de manifiestos y MCP](SANDBOX_SPEC.md) para los flujos y límites de cada capa.
+See the [engine architecture](docs/ARCHITECTURE.md) and the [manifest and MCP specification](SANDBOX_SPEC.md) for data flows and layer boundaries.
 
-## MCP local
+## Local MCP
 
-La prueba stdio lista las herramientas, carga un experimento, actualiza parámetros y cámara y guarda una captura:
+The stdio integration test lists tools, loads an experiment, updates parameters and the camera, and saves a capture:
 
 ```powershell
 pwsh -NoProfile -File tests/mcp_stdio.ps1 -Executable $exe
 ```
 
-Para mantener el motor abierto, inicia `& $exe --headless --listen 127.0.0.1:7777` y conecta un cliente mediante `--mcp-attach 127.0.0.1:7777`. [mcp.example.json](mcp.example.json) muestra la configuración de un cliente. JSON-RPC usa una línea UTF-8 por mensaje. El listener comparte escena, cámara y parámetros entre clientes y confía en los procesos locales que se conectan. Ejecuta únicamente experimentos de confianza y elige destinos de captura que puedas sobrescribir.
+To keep the engine running, start `& $exe --headless --listen 127.0.0.1:7777` and connect a client with `--mcp-attach 127.0.0.1:7777`. [mcp.example.json](mcp.example.json) shows a client configuration. JSON-RPC uses one UTF-8 line per message. The listener shares the scene, camera, and parameters across clients and trusts local processes that connect. Run trusted experiments and choose capture targets you can overwrite.
 
-## Entorno
+## Environment
 
-| Variable o ajuste | Uso |
+| Variable or setting | Use |
 |---|---|
-| `VULKAN_SDK` | CMake busca el SDK. En ejecución, el motor intenta localizar `glslc` o `slangc` en su directorio `Bin` en Windows o `bin` en otros sistemas. |
-| `PATH` | Permite encontrar las herramientas de build y los compiladores de shaders cuando el ejecutable correspondiente falta en el SDK indicado. Las demos incluidas usan `glslc`. |
-| `SystemRoot` | Windows proporciona esta variable. El editor la usa para intentar cargar Segoe UI. |
-| `--config-dir` | Ubicación opcional del estado del editor. Por defecto se usa el directorio de preferencias de SDL. |
+| `VULKAN_SDK` | Helps CMake locate the SDK. At runtime, the engine looks for `glslc` or `slangc` in `Bin` on Windows or `bin` on other systems. |
+| `PATH` | Locates build tools and provides a fallback lookup for shader compilers. The bundled demos use `glslc`. |
+| `SystemRoot` | Windows provides this variable. The editor uses it to locate Segoe UI. |
+| `--config-dir` | Overrides the SDL preference directory for editor state. |
 
-La aplicación usa configuración local en TOML. Los experimentos incluyen sus manifiestos y assets de ejemplo.
+The application stores local configuration in TOML. The experiments include their manifests and sample assets.
 
-## Pruebas y mediciones
+## Tests and benchmarks
 
 ```powershell
 ctest --test-dir build/debug --output-on-failure
@@ -108,6 +108,6 @@ python tests/mcp_assets.py $exe
 git diff --check
 ```
 
-En la revisión ECS, CTest registra dos ejecutables sin GPU. Esa revisión también añade `python tests/mcp_scene.py $exe` y `python scripts/sync_arch_skill.py --check`. Las pruebas MCP requieren Vulkan, Python 3 o PowerShell 7 según el script, y loopback disponible para `mcp_attach.py`. El repositorio ejecuta estas comprobaciones localmente y carece de un workflow de CI configurado. CMake habilita advertencias para los targets propios.
+In the ECS revision, CTest registers two executables that run without a GPU. That revision also adds `python tests/mcp_scene.py $exe` and `python scripts/sync_arch_skill.py --check`. The MCP tests require Vulkan and either Python 3 or PowerShell 7, depending on the script. `mcp_attach.py` requires access to loopback. These checks run locally. The repository has no configured CI workflow, and CMake enables compiler warnings for project targets.
 
-[Benchmarks reproducibles](docs/BENCHMARKS.md) incluye comandos, muestras de referencia, tiempos de GPU por pase, tiempos en host y latencia MCP. Los resultados corresponden a una máquina y una compilación Release con validación Vulkan habilitada.
+[Reproducible benchmarks](docs/BENCHMARKS.md) covers commands, reference samples, per-pass GPU timings, host timings, and MCP latency. The results come from one machine running a Release build with Vulkan validation enabled.
