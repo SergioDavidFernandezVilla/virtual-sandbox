@@ -20,6 +20,7 @@ private:
     ControlReply perform(const LoadExperiment& request);
     ControlReply perform(const ReloadExperiment& request);
     ControlReply perform(const GetState& request);
+    ControlReply perform(const SceneCommand& request);
     ControlReply perform(const SetParams& request);
     ControlReply perform(const SetCamera& request);
     ControlReply perform(const StepAndCapture& request);

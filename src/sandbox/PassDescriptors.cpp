@@ -1,4 +1,5 @@
 #include "sandbox/ExperimentPass.hpp"
+#include "sandbox/SceneGpu.hpp"
 #include <set>
 
 namespace vsb {
@@ -37,6 +38,11 @@ void ExperimentPass::descriptors(VkDescriptorPool pool, const Manifest& manifest
         add(layout.paramBinding->binding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, layout.paramBinding->stages);
     if (layout.cameraBinding)
         add(layout.cameraBinding->binding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, layout.cameraBinding->stages);
+
+    if (layout.sceneObjectsBinding)
+        add(layout.sceneObjectsBinding->binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, layout.sceneObjectsBinding->stages);
+    if (layout.sceneLightsBinding)
+        add(layout.sceneLightsBinding->binding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, layout.sceneLightsBinding->stages);
 
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(gpu_.physical, &properties);
@@ -121,8 +127,8 @@ void ExperimentPass::updateDescriptors(VkCommandBuffer commands) {
     std::vector<VkDescriptorBufferInfo> buffers;
     std::vector<VkWriteDescriptorSet> writes;
     images.reserve(uses_.size());
-    buffers.reserve(uses_.size() + 2);
-    writes.reserve(uses_.size() + 2);
+    buffers.reserve(uses_.size() + 4);
+    writes.reserve(uses_.size() + 4);
     const auto bufferWrite = [&](std::uint32_t binding, VkDescriptorType type, VkBuffer buffer, VkDeviceSize bytes) {
         buffers.push_back({buffer, 0, bytes});
         auto write = writeAt(binding, type);
@@ -157,6 +163,14 @@ void ExperimentPass::updateDescriptors(VkCommandBuffer commands) {
         bufferWrite(layout.paramBinding->binding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, params_.buffer, params_.bytes);
     if (layout.cameraBinding)
         bufferWrite(layout.cameraBinding->binding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, camera_.buffer, camera_.bytes);
+    if (layout.sceneObjectsBinding) {
+        const auto buffer = scene_->objects();
+        bufferWrite(layout.sceneObjectsBinding->binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, buffer.buffer, buffer.range);
+    }
+    if (layout.sceneLightsBinding) {
+        const auto buffer = scene_->lights();
+        bufferWrite(layout.sceneLightsBinding->binding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, buffer.buffer, buffer.range);
+    }
     if (!writes.empty())
         vkUpdateDescriptorSets(gpu_.device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
 }

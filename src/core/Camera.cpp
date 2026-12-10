@@ -32,12 +32,31 @@ void Camera::update(CameraConfig config) {
     state_ = validated.state_;
 }
 
-CameraUBO Camera::uniforms(float aspect) const {
+glm::mat4 Camera::view() const {
     const auto f = forward();
-    const auto v = glm::lookAtRH(state_.position, state_.target, glm::cross(right(f), f));
-    const float fov = glm::radians(state_.fovDegrees);
-    auto p = glm::perspectiveRH_ZO(fov, aspect, state_.farPlane, state_.nearPlane);
+    return glm::lookAtRH(state_.position, state_.target, glm::cross(right(f), f));
+}
+
+glm::mat4 Camera::proj(float aspect) const {
+    auto p = glm::perspectiveRH_ZO(glm::radians(state_.fovDegrees), aspect, state_.farPlane, state_.nearPlane);
     p[1][1] *= -1.0f;
+    return p;
+}
+
+glm::mat4 Camera::guizmo_proj(float aspect) const {
+    return glm::perspectiveRH_NO(glm::radians(state_.fovDegrees), aspect, state_.nearPlane, state_.farPlane);
+}
+
+CameraRay Camera::screen_to_ray(glm::vec2 uv, float aspect) const {
+    const auto near = glm::inverse(proj(aspect) * view()) * glm::vec4(uv * 2.0f - 1.0f, 1.0f, 1.0f);
+    return {state_.position, glm::normalize(glm::vec3(near) / near.w - state_.position)};
+}
+
+CameraUBO Camera::uniforms(float aspect) const {
+    const auto v = view();
+    const auto p = proj(aspect);
+    const auto f = forward();
+    const float fov = glm::radians(state_.fovDegrees);
     const auto vp = p * v;
     return {v, p, vp, glm::inverse(vp), {state_.position, fov}, {f, state_.nearPlane}};
 }

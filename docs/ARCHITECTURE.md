@@ -1,14 +1,12 @@
 # virtualSandbox architecture
 
-This document covers the locally audited ECS revision. References to `src/scene/`, `src/control/McpScene.cpp`, and the `ecs_scene` example apply to that revision.
-
 ## Boundaries and state ownership
 
 | Component | Responsibility |
 |---|---|
 | [CLI and startup](../src/main.cpp) | Validates arguments, resolves projects, selects windowed, headless, or MCP mode, and writes the report. `--mcp-attach` can bridge to a running engine. |
 | [Editor](../src/editor) | Project Hub, Workspace, viewport, inspector, hierarchy, file browsing, and UI state. `ProjectManager` and `AssetOps` build into `vsb_project`. |
-| Scene (`src/scene/`) | EnTT registry, external IDs, hierarchical transforms, picking, TOML persistence, and edit history. `vsb_scene` can be tested without initializing Vulkan or ImGui. |
+| [Scene](../src/scene) | EnTT registry, external IDs, hierarchical transforms, picking, TOML persistence, and edit history. `vsb_scene` can be tested without initializing Vulkan or ImGui. |
 | [Experiment runtime](../src/sandbox) | Reads manifests, compiles shaders to SPIR-V, reflects their interfaces, loads assets, and prepares passes in declaration order. |
 | [RHI](../src/rhi) | Owns the Vulkan context, commands, synchronization, swapchain, timestamps, presentation, and image readback. |
 | [Control](../src/control) | Handles JSON-RPC over stdio or TCP loopback. Decodes requests, queues commands, and serializes replies. |

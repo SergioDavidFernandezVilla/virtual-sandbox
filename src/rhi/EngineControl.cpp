@@ -61,7 +61,7 @@ ControlReply EngineControl::perform(const ReloadExperiment& request) {
     return loadResult(runtime_.reload(true, request.reloadAssets));
 }
 
-ControlReply EngineControl::perform(const GetState&) {
+ControlReply EngineControl::perform(const GetState& request) {
     SceneState result;
     if (project_)
         result.project = ProjectState{project_->name, pathText(project_->root)};
@@ -73,6 +73,14 @@ ControlReply EngineControl::perform(const GetState&) {
     result.experiment = experiment.name;
     result.frame = experiment.frame();
     result.camera = cameraState(experiment.camera);
+    if (auto* document = runtime_.scene(); request.includeScene && document) {
+        auto& scene = document->scene;
+        auto& snapshot = result.scene.emplace(EcsState{pathText(document->path), document->commands.dirty_since_save(),
+            document->commands.undoDepth(), document->commands.redoDepth(), {}});
+        scene.update_world_transforms();
+        for (const auto& id : scene.orderedIds())
+            snapshot.entities.push_back({scene.entity(id), glm::vec3(scene.world(id).world_matrix[3])});
+    }
     for (const auto& [name, texture] : experiment.resources().textures)
         result.textures.push_back({name, {texture->extent.width, texture->extent.height},
                                    std::string(textureFormat(texture->format)), texture->levels});
@@ -84,6 +92,34 @@ ControlReply EngineControl::perform(const GetState&) {
             snapshot.params.push_back({member.name, paramType(member.kind), pass->value(member)});
     }
     return result;
+}
+
+ControlReply EngineControl::perform(const SceneCommand& request) {
+    auto* document = runtime_.scene();
+    if (!document)
+        return ControlError{"No ECS scene is loaded"};
+    auto& bus = document->commands;
+    std::vector<std::string> created;
+    try {
+        if (const auto* ops = std::get_if<BatchCommand>(&request)) {
+            created = bus.execute(*ops);
+        } else if (std::holds_alternative<SceneUndo>(request)) {
+            if (!bus.undo())
+                return ControlError{"Nothing to undo"};
+        } else if (std::holds_alternative<SceneRedo>(request)) {
+            if (!bus.redo())
+                return ControlError{"Nothing to redo"};
+        } else {
+            const auto& save = std::get<SceneSave>(request);
+            auto path = save.path ? pathFromText(*save.path) : document->path;
+            if (save.path && project_ && path.is_relative())
+                path = project_->root / path;
+            save_scene(*document, path);
+        }
+        return SceneCommandResult{bus.dirty_since_save(), bus.undoDepth(), bus.redoDepth(), std::move(created)};
+    } catch (const std::exception& error) {
+        return ControlError{error.what()};
+    }
 }
 
 ControlReply EngineControl::perform(const SetParams& request) {

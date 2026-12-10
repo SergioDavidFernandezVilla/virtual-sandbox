@@ -3,15 +3,23 @@
 #include <chrono>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 
 namespace {
 namespace fs = std::filesystem;
 using namespace vsb;
+constexpr auto skillPath = ".agents/skills/project-architecture/SKILL.md";
 
 void check(bool value, std::string_view description) {
     if (!value)
         throw std::runtime_error(std::string(description));
+}
+
+std::string readSkill(const fs::path& root) {
+    std::ifstream input(root / skillPath, std::ios::binary);
+    check(bool(input), "Missing project architecture skill");
+    return {std::istreambuf_iterator<char>(input), {}};
 }
 
 struct TestDirectory {
@@ -36,6 +44,10 @@ void testProjects(const fs::path& path) {
         for (const auto* required : {".vsb", "experiments/main", "assets/textures", "assets/meshes",
                                      "assets/models", "captures"})
             check(fs::is_directory(root / required), required);
+        const auto skill = readSkill(root);
+        for (const auto* required : {"name: project-architecture", "experiments/", "assets/", "captures/", "main/"})
+            check(skill.find(required) != std::string::npos, required);
+        check(skill.find(".vsb/") == std::string::npos, "Exclude editor state from architecture skill");
         check(ProjectManager::open(root).name == "Demo Project", "Round-trip project name");
         manager.remember(project);
     }
@@ -75,19 +87,36 @@ default_experiment = "../gpu_sim/experiments/main/experiment.toml"
 
 void testAssets(const fs::path& path) {
     const auto root = path / "assets-project";
-    fs::create_directory(root);
+    fs::create_directories(root / ".git/hooks");
     check(bool(AssetOps::create_folder(root, {}, "materials")), "Create folder");
+    const auto initialSkill = readSkill(root);
+    check(initialSkill.find("materials/") != std::string::npos, "Add folder to architecture skill");
+    check(initialSkill.find(".git/") == std::string::npos, "Exclude .git from architecture skill");
+    std::ofstream(root / skillPath, std::ios::binary | std::ios::app) << "\nManual note.\n";
     check(!AssetOps::create_folder(root, {}, "materials"), "Reject existing folder");
     const auto shader = AssetOps::create_file_from_template(root, "materials", "example", FileTemplate::ComputeShader);
     check(shader && shader.path.extension() == ".comp" && fs::file_size(shader.path) > 0, "Create shader");
     check(!AssetOps::create_file_from_template(root, "materials", "example", FileTemplate::ComputeShader),
         "Reject duplicate file creation");
+    const auto skill = root / skillPath;
+    fs::last_write_time(skill, fs::file_time_type::clock::now() - std::chrono::hours(24));
+    const auto timestamp = fs::last_write_time(skill);
     check(bool(AssetOps::rename_entry(root, "materials/example.comp", "moved.comp")), "Rename file");
     check(!fs::exists(shader.path) && fs::exists(root / "materials/moved.comp"), "Verify rename");
+    check(fs::last_write_time(skill) == timestamp, "Keep skill timestamp when the tree has not changed");
     const auto experiment = AssetOps::create_file_from_template(root, "materials", "test", FileTemplate::Experiment);
     check(experiment && fs::is_regular_file(experiment.path.parent_path() / "main.comp"), "Scaffold experiment");
-    check(bool(AssetOps::delete_entry(root, "materials")), "Delete files and folder");
-    check(!fs::exists(root / "materials"), "Verify deletion");
+    check(readSkill(root).find("test/") != std::string::npos, "Add scaffolded experiment to architecture skill");
+    check(bool(AssetOps::rename_entry(root, "materials", "surfaces")), "Rename folder");
+    const auto renamedSkill = readSkill(root);
+    check(renamedSkill.find("materials/") == std::string::npos && renamedSkill.find("surfaces/") != std::string::npos,
+        "Rename folder in architecture skill");
+    check(bool(AssetOps::delete_entry(root, "surfaces")), "Delete files and folder");
+    check(!fs::exists(root / "surfaces"), "Verify deletion");
+    const auto finalSkill = readSkill(root);
+    check(finalSkill.find("surfaces/") == std::string::npos && finalSkill.find("test/") == std::string::npos,
+        "Delete folder and descendants from architecture skill");
+    check(finalSkill.ends_with("<!-- AUTO-ARCH:END -->\n\nManual note.\n"), "Preserve manual notes");
 
     for (const auto* name : {"", ".", "..", "bad:name", "a/b", "a\\b", "aux.txt", "bad."})
         check(!AssetOps::create_folder(root, {}, name), "Reject invalid Windows name");

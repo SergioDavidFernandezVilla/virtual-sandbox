@@ -13,14 +13,17 @@ struct ResourceUse {
     VkDescriptorType descriptor = VK_DESCRIPTOR_TYPE_MAX_ENUM;
 };
 
+class SceneGpu;
+
 struct PassGlobals {
     std::array<std::uint32_t, 2> resolution;
     float time;
     float delta_time;
     std::uint32_t frame;
-    std::uint32_t padding[3]{};
+    std::uint32_t object_index = 0;
+    std::uint32_t padding[2]{};
 };
-static_assert(sizeof(PassGlobals) == 32 && offsetof(PassGlobals, frame) == 16);
+static_assert(sizeof(PassGlobals) == 32 && offsetof(PassGlobals, object_index) == 20);
 
 struct PassShaders {
     const ShaderBinary& first;
@@ -31,7 +34,7 @@ class ExperimentPass {
 public:
     ExperimentPass(const VulkanContext& gpu, VkDescriptorPool pool, const Manifest& manifest,
         const PassSpec& spec, PassShaders shaders, ShaderLayout layout, GpuResources& resources,
-        VkExtent2D scene, const GpuMesh* mesh);
+        VkExtent2D scene, const GpuMesh* mesh, const SceneGpu* sceneGpu);
 
     void record(VkCommandBuffer commands, const Camera& camera, float time, float delta, std::uint32_t frame);
     void preserve(const ExperimentPass& previous);
@@ -60,6 +63,7 @@ private:
     std::vector<ResourceUse> uses_;
     std::optional<GraphicsSpec> graphics_;
     const GpuMesh* mesh_;
+    const SceneGpu* scene_;
     ImageResource* color_ = nullptr;
     GpuImage depth_{};
     Uniform params_;

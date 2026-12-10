@@ -1,0 +1,194 @@
+#include "scene/CommandBus.hpp"
+#include <stdexcept>
+#include <type_traits>
+
+namespace vsb {
+void CommandBus::apply(const Snapshot& from, const Snapshot& to) {
+    if (to.empty()) {
+        scene_.erase(from.front().identity.id);
+    } else if (from.empty()) {
+        for (const auto& entity : to)
+            scene_.insert(entity);
+    } else {
+        scene_.replace(to.front());
+    }
+}
+
+CommandBus::Change CommandBus::perform(const SceneOp& op) {
+    return std::visit([&](const auto& request) -> Change {
+        using T = std::decay_t<decltype(request)>;
+        if constexpr (std::is_same_v<T, CreateEntity>) {
+            auto next = request.value;
+            if (next.identity.id.empty())
+                next.identity.id = scene_.availableId();
+            if (next.identity.name.empty())
+                next.identity.name = next.identity.id;
+            if (next.mesh && validateMesh_)
+                validateMesh_(next.mesh->mesh);
+            scene_.insert(next);
+            return {{}, {std::move(next)}};
+        } else {
+            const auto before = scene_.entity(request.id);
+            auto next = before;
+            if constexpr (std::is_same_v<T, DeleteEntity>) {
+                Snapshot subtree;
+                for (const auto& id : scene_.orderedIds(request.id))
+                    subtree.push_back(scene_.entity(id));
+                scene_.erase(request.id);
+                return {std::move(subtree), {}};
+            } else if constexpr (std::is_same_v<T, ReparentEntity>) {
+                if (before.parent == request.parent)
+                    return {};
+                scene_.reparent(request.id, request.parent, request.keepWorld);
+                return {{before}, {scene_.entity(request.id)}};
+            } else if constexpr (std::is_same_v<T, SetTransform>) {
+                next.transform.position = request.position.value_or(next.transform.position);
+                next.transform.rotation_deg = request.rotation.value_or(next.transform.rotation_deg);
+                next.transform.scale = request.scale.value_or(next.transform.scale);
+            } else if constexpr (std::is_same_v<T, SetMetadata>) {
+                next.identity.name = request.name;
+            } else if constexpr (std::is_same_v<T, SetMesh>) {
+                if (request.value) {
+                    auto mesh = next.mesh.value_or(MeshComponent{});
+                    const auto& edit = *request.value;
+                    mesh.mesh = edit.mesh.value_or(mesh.mesh);
+                    mesh.base_color = edit.color.value_or(mesh.base_color);
+                    mesh.visible = edit.visible.value_or(mesh.visible);
+                    if (validateMesh_ && (!next.mesh || mesh.mesh != next.mesh->mesh))
+                        validateMesh_(mesh.mesh);
+                    next.mesh = mesh;
+                } else {
+                    next.mesh.reset();
+                }
+            } else if constexpr (std::is_same_v<T, SetLight>) {
+                if (request.value) {
+                    auto light = next.light.value_or(LightComponent{});
+                    const auto& edit = *request.value;
+                    light.type = edit.type.value_or(light.type);
+                    light.color = edit.color.value_or(light.color);
+                    light.intensity = edit.intensity.value_or(light.intensity);
+                    light.range = edit.range.value_or(light.range);
+                    next.light = light;
+                } else {
+                    next.light.reset();
+                }
+            }
+            if constexpr (!std::is_same_v<T, DeleteEntity> && !std::is_same_v<T, ReparentEntity>) {
+                if (before == next)
+                    return {};
+                scene_.replace(next);
+                return {{before}, {std::move(next)}};
+            }
+        }
+    }, op);
+}
+
+std::vector<std::string> CommandBus::execute(const BatchCommand& ops) {
+    cancelPreview();
+    Entry entry;
+    entry.changes.reserve(ops.size());
+    std::vector<std::string> created;
+    try {
+        for (const auto& op : ops) {
+            auto change = perform(op);
+            if (change.after.empty() && change.before.empty())
+                continue;
+            entry.changes.push_back(std::move(change));
+            if (entry.changes.back().before.empty())
+                created.push_back(entry.changes.back().after.front().identity.id);
+        }
+    } catch (...) {
+        for (auto it = entry.changes.rbegin(); it != entry.changes.rend(); ++it)
+            apply(it->after, it->before);
+        throw;
+    }
+    if (entry.changes.empty())
+        return created;
+    entry.before = current_;
+    entry.after = ++serial_;
+    current_ = entry.after;
+    redo_.clear();
+    if (capacity_) {
+        undo_.push_back(std::move(entry));
+        if (undo_.size() > capacity_)
+            undo_.pop_front();
+    }
+    return created;
+}
+
+void CommandBus::prepareHistory(const Entry& entry, bool undoing) {
+    if (validateMesh_)
+        for (const auto& change : entry.changes)
+            for (const auto& entity : undoing ? change.before : change.after)
+                if (entity.mesh)
+                    validateMesh_(entity.mesh->mesh);
+}
+
+bool CommandBus::undo() {
+    cancelPreview();
+    if (!can_undo())
+        return false;
+    auto& entry = undo_.back();
+    prepareHistory(entry, true);
+    for (auto it = entry.changes.rbegin(); it != entry.changes.rend(); ++it)
+        apply(it->after, it->before);
+    current_ = entry.before;
+    redo_.push_back(std::move(entry));
+    undo_.pop_back();
+    return true;
+}
+
+bool CommandBus::redo() {
+    cancelPreview();
+    if (!can_redo())
+        return false;
+    auto& entry = redo_.back();
+    prepareHistory(entry, false);
+    for (const auto& change : entry.changes)
+        apply(change.before, change.after);
+    current_ = entry.after;
+    undo_.push_back(std::move(entry));
+    redo_.pop_back();
+    return true;
+}
+
+void CommandBus::clear() {
+    cancelPreview();
+    undo_.clear();
+    redo_.clear();
+}
+
+void CommandBus::preview(PreviewSource source, const std::string& id, const TransformComponent& transform) {
+    if (preview_ && (preview_->source != source || preview_->id != id))
+        cancelPreview();
+    auto value = scene_.entity(id);
+    if (value.transform == transform)
+        return;
+    if (!preview_)
+        preview_ = Preview{source, id, value.transform};
+    value.transform = transform;
+    scene_.replace(value);
+}
+
+void CommandBus::finishPreview(PreviewSource source) {
+    if (preview_ && preview_->source == source) {
+        const auto value = scene_.entity(preview_->id);
+        execute(SetTransform{value.identity.id, value.transform.position, value.transform.rotation_deg,
+                             value.transform.scale});
+    }
+}
+
+void CommandBus::cancelPreview() {
+    if (preview_) {
+        auto value = scene_.entity(preview_->id);
+        value.transform = preview_->before;
+        scene_.replace(value);
+        preview_.reset();
+    }
+}
+
+void CommandBus::cancelPreview(PreviewSource source) {
+    if (preview_ && preview_->source == source)
+        cancelPreview();
+}
+}

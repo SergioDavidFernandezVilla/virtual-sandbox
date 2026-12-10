@@ -1,5 +1,6 @@
 #include "editor/AssetOps.hpp"
 #include "core/PathText.hpp"
+#include "editor/ProjectSkillSync.hpp"
 #include "editor/ProjectTemplates.hpp"
 #include <algorithm>
 #include <cstdio>
@@ -21,6 +22,15 @@ AssetResult perform(Operation operation) {
 
 bool present(const fs::path& path) {
     return fs::exists(fs::symlink_status(path));
+}
+
+AssetResult syncAfterChange(const fs::path& root, AssetResult result) {
+    try {
+        sync_project_architecture_skill(root);
+    } catch (const std::exception& error) {
+        result.error = std::string("Change applied, but project architecture skill could not be updated: ") + error.what();
+    }
+    return result;
 }
 
 AssetResult destination(const fs::path& root, const fs::path& parent, std::string_view name) {
@@ -118,9 +128,11 @@ AssetResult AssetOps::resolve(const fs::path& root, const fs::path& relative) {
 AssetResult AssetOps::create_folder(const fs::path& root, const fs::path& parent, std::string_view name) {
     return perform([&]() -> AssetResult {
         auto target = destination(root, parent, name);
-        if (target && !fs::create_directory(target.path))
+        if (!target)
+            return target;
+        if (!fs::create_directory(target.path))
             return failure("A folder with that name already exists.");
-        return target;
+        return syncAfterChange(root, std::move(target));
     });
 }
 
@@ -153,7 +165,7 @@ AssetResult AssetOps::create_file_from_template(const fs::path& root, const fs::
             throw;
         }
         target.path /= "experiment.toml";
-        return target;
+        return syncAfterChange(root, std::move(target));
     });
 }
 
@@ -170,7 +182,7 @@ AssetResult AssetOps::rename_entry(const fs::path& root, const fs::path& relativ
         if (present(target.path))
             return failure("An entry with that name already exists.");
         fs::rename(source.path, target.path);
-        return target;
+        return syncAfterChange(root, std::move(target));
     });
 }
 
@@ -179,9 +191,11 @@ AssetResult AssetOps::delete_entry(const fs::path& root, const fs::path& relativ
         if (relative.empty())
             return failure("The project root cannot be deleted.");
         auto target = resolve(root, relative);
-        if (target && fs::remove_all(target.path) == 0)
+        if (!target)
+            return target;
+        if (fs::remove_all(target.path) == 0)
             return failure("The entry no longer exists.");
-        return target;
+        return syncAfterChange(root, std::move(target));
     });
 }
 }

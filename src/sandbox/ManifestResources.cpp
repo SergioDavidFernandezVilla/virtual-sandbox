@@ -176,9 +176,18 @@ GraphicsSpec readGraphics(const Manifest& manifest, const toml::table& node) {
     if ((result.vertex.extension() != ".vert" && result.vertex.extension() != ".slang") ||
         (result.fragment.extension() != ".frag" && result.fragment.extension() != ".slang"))
         invalid(node, "Use .vert/.frag for GLSL graphics stages or .slang");
-    result.mesh = string(field(node, "mesh"));
-    if (!manifest.meshes.contains(result.mesh))
-        invalid(node, "Unknown mesh '" + result.mesh + "'");
+    if (const auto* source = node.get("source")) {
+        if (string(*source) != "scene")
+            invalid(*source, "Graphics source must be 'scene'");
+        result.sceneSource = true;
+    }
+    if (const auto* mesh = node.get("mesh"); mesh && !result.sceneSource) {
+        result.mesh = string(*mesh);
+        if (!manifest.meshes.contains(result.mesh))
+            invalid(*mesh, "Unknown mesh '" + result.mesh + "'");
+    } else {
+        result.sceneSource = true;
+    }
     if (const auto* depth = node.get("depth"))
         result.depth = boolean(*depth);
     if (const auto* cull = node.get("cull")) {

@@ -1,5 +1,6 @@
 #pragma once
 #include "editor/EditorActions.hpp"
+#include "editor/HierarchyPanel.hpp"
 #include <vector>
 
 namespace vsb {
@@ -8,11 +9,13 @@ class ContentBrowserPanel;
 
 class InspectorPanel {
 public:
-    void outliner(const std::string& title, Experiment* experiment, const std::filesystem::path& active,
+    void outliner(const std::string& title, Experiment* experiment, SceneEditor& scene, const std::filesystem::path& active,
         const ContentBrowserPanel& browser, bool& visible, std::optional<EditorAction>& action);
-    void draw(Experiment* experiment, const ContentBrowserPanel& browser, bool& visible);
+    void draw(Experiment* experiment, const ContentBrowserPanel& browser, SceneEditor& scene, bool& visible);
 
 private:
+    void inspectEntity(SceneEditor& editor);
+    HierarchyPanel hierarchy_;
     void inspectFile(const std::filesystem::path& root, const std::filesystem::path& selection);
     std::string pass_, error_;
     std::filesystem::path previewPath_;

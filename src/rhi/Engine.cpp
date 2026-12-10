@@ -46,11 +46,12 @@ SDL_Window* openWindow(VkExtent2D extent, DeletionQueue& cleanup) {
 
 void Engine::run(ControlQueue* control, const TcpControlServer* listener) {
     std::optional<Manifest> manifest;
+    std::unique_ptr<SceneDocument> scene;
     VkExtent2D extent{options_.width, options_.height};
     if (options_.headless && !options_.experiment.empty()) {
         report_.declarative = true;
         try {
-            manifest = readManifest(options_.experiment);
+            manifest = readSandboxManifest(options_.experiment, scene);
         } catch (const ExperimentError& error) {
             report_.shaderErrors.push_back(error.detail);
             throw;
@@ -64,7 +65,7 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener) {
     DeletionQueue windowCleanup;
     auto* window = options_.headless ? nullptr : openWindow(extent, windowCleanup);
     VulkanContext gpu(window, report_);
-    SandboxRuntime sandbox(gpu, options_, report_, manifest ? &*manifest : nullptr);
+    SandboxRuntime sandbox(gpu, options_, report_, manifest ? &*manifest : nullptr, std::move(scene));
 
     std::unique_ptr<DrawImage> clearImage;
     if (!window && !sandbox.active() && !control)

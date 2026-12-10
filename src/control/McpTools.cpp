@@ -1,4 +1,4 @@
-#include "control/ControlTypes.hpp"
+#include "control/McpScene.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
@@ -9,15 +9,19 @@ namespace vsb::mcp_wire {
 using nlohmann::json;
 
 json tools() {
-    static const auto schemas = json::parse(R"([
-{"name":"load_experiment","description":"Load an experiment manifest.","inputSchema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}},
+    static const auto schemas = [] {
+        auto list = json::parse(R"([
+{"name":"load_experiment","description":"Load an experiment manifest or a .vsb.toml scene.","inputSchema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}},
 {"name":"reload_experiment","description":"Reload shaders and changed assets; preserve compatible parameters.","inputSchema":{"type":"object","properties":{"reload_assets":{"type":"boolean","default":false}},"additionalProperties":false}},
-{"name":"get_state","description":"Read the active experiment, camera and parameters.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+{"name":"get_state","description":"Read the active experiment and optionally its entities.","inputSchema":{"type":"object","properties":{"include_scene":{"type":"boolean","default":false}},"additionalProperties":false}},
 {"name":"set_params","description":"Update reflected parameters in one pass.","inputSchema":{"type":"object","properties":{"pass":{"type":"string"},"values":{"type":"object","additionalProperties":{"anyOf":[{"type":"boolean"},{"type":"number"},{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":4}]}}},"required":["pass","values"],"additionalProperties":false}},
 {"name":"set_camera","description":"Update the camera pose, FOV or mode.","inputSchema":{"type":"object","properties":{"pos":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"target":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"fov":{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":180},"mode":{"enum":["orbit","free"]}},"additionalProperties":false}},
 {"name":"step_and_capture","description":"Step frames and optionally save a PNG.","inputSchema":{"type":"object","properties":{"frames":{"type":"integer","minimum":1,"maximum":4294967295,"default":1},"out":{"type":"string"},"reset_sim":{"type":"boolean","default":false}},"additionalProperties":false}},
 {"name":"get_gpu_timings","description":"Read the latest GPU frame and 30-frame averages.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}}
 ])");
+        list.push_back(sceneTool());
+        return list;
+    }();
     return schemas;
 }
 
@@ -138,6 +142,8 @@ struct Encoded {
         json result{{"experiment", value.experiment}, {"resolution", value.resolution}, {"frame", value.frame},
                     {"camera", value.camera ? cameraJson(*value.camera) : json(nullptr)}, {"passes", std::move(passes)},
                     {"textures", std::move(textures)}, {"buffers", std::move(buffers)}};
+        if (value.scene)
+            result["scene"] = sceneJson(*value.scene);
         result["project"] = value.project ? json{{"name", value.project->name}, {"root", value.project->root}} : json(nullptr);
         if (!value.errors.empty()) {
             auto& errors = result["shader_errors"] = json::array();
@@ -145,6 +151,10 @@ struct Encoded {
                 errors.push_back({{"file", error.file}, {"line", error.line}, {"message", error.message}});
         }
         return result;
+    }
+    json operator()(const SceneCommandResult& value) const {
+        return {{"status", "ok"}, {"dirty", value.dirty}, {"undo_depth", value.undoDepth},
+                {"redo_depth", value.redoDepth}, {"created", value.created}};
     }
     json operator()(const ParamsResult& value) const {
         return {{"applied", value.applied}, {"invalid", value.invalid}};
@@ -179,9 +189,14 @@ ControlRequest decode(std::string_view name, const json& arguments) {
         return ReloadExperiment{assets != arguments.end() && assets->get<bool>()};
     }
     if (name == "get_state") {
-        keys(arguments, {});
-        return GetState{};
+        keys(arguments, {"include_scene"});
+        const auto scene = arguments.find("include_scene");
+        if (scene != arguments.end() && !scene->is_boolean())
+            invalid("Expected a boolean for include_scene");
+        return GetState{scene != arguments.end() && scene->get<bool>()};
     }
+    if (name == "scene_command")
+        return decodeSceneCommand(arguments);
     if (name == "get_gpu_timings") {
         keys(arguments, {});
         return GetGpuTimings{};

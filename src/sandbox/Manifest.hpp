@@ -44,10 +44,13 @@ struct TextureSpec {
 
 enum class CullMode { back, front, none };
 
+struct SceneDocument;
+
 struct GraphicsSpec {
     std::filesystem::path vertex;
     std::filesystem::path fragment;
     std::string mesh;
+    bool sceneSource = false;
     bool depth = true;
     CullMode cull = CullMode::back;
     std::optional<std::array<float, 4>> clear;
@@ -80,5 +83,5 @@ struct Manifest {
 
 std::string displayPath(const std::filesystem::path& path);
 std::filesystem::path shaderPathFromUtf8(std::string_view text);
-Manifest readManifest(const std::filesystem::path& path);
+Manifest readManifest(const std::filesystem::path& path, const SceneDocument* scene = nullptr);
 }

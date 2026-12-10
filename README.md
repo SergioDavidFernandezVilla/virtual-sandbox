@@ -2,8 +2,6 @@
 
 A desktop graphics engine for running Vulkan experiments defined in TOML, shaders, and assets. Open an experiment in the editor to adjust parameters and edit scenes, or run the same pipeline headlessly to produce a PNG and a JSON report. MCP can also control a local session.
 
-> The ECS editor and benchmarks in this guide were verified against a local revision in development. The `ecs_scene` example, `scene_command`, and ECS-specific checks require the code from that revision.
-
 ## Windows quickstart
 
 Open **Developer PowerShell x64** for Visual Studio with a C++20 compiler, CMake 3.24 or later, and Ninja on `PATH`. Install the Vulkan SDK with `VK_LAYER_KHRONOS_validation`. The GPU must support Vulkan 1.3, dynamic rendering, Synchronization2, buffer device address, and descriptor indexing. The first configure downloads pinned dependencies from GitHub.
@@ -49,7 +47,7 @@ Use `--project` and `--config-dir` in windowed mode to open the project Workspac
 | [`gpu_sim`](experiments/gpu_sim/experiment.toml) | 65,536-particle SSBO simulation and ping-pong accumulation |
 | [`gltf_viewer`](experiments/gltf_viewer/experiment.toml) | glTF loading and rasterization with reverse-Z depth |
 | [`hdri_data`](experiments/hdri_data/experiment.toml) | HDR and sRGB textures, mipmaps, and binary buffers |
-| `ecs_scene` (ECS revision) | Hierarchy, picking, lights, a transform gizmo, and undo/redo |
+| [`ecs_scene`](experiments/ecs_scene/scene.vsb.toml) | Hierarchy, picking, lights, a transform gizmo, and undo/redo |
 
 ## Architecture
 
@@ -105,9 +103,11 @@ ctest --test-dir build/release --output-on-failure
 pwsh -NoProfile -File tests/mcp_stdio.ps1 -Executable $exe
 python tests/mcp_attach.py $exe
 python tests/mcp_assets.py $exe
+python tests/mcp_scene.py $exe
+python scripts/sync_arch_skill.py --check
 git diff --check
 ```
 
-In the ECS revision, CTest registers two executables that run without a GPU. That revision also adds `python tests/mcp_scene.py $exe` and `python scripts/sync_arch_skill.py --check`. The MCP tests require Vulkan and either Python 3 or PowerShell 7, depending on the script. `mcp_attach.py` requires access to loopback. These checks run locally. The repository has no configured CI workflow, and CMake enables compiler warnings for project targets.
+CTest registers two executables that run without a GPU. The MCP tests require Vulkan and either Python 3 or PowerShell 7, depending on the script. `mcp_attach.py` requires access to loopback. These checks run locally. The repository has no configured CI workflow, and CMake enables compiler warnings for project targets.
 
 [Reproducible benchmarks](docs/BENCHMARKS.md) covers commands, reference samples, per-pass GPU timings, host timings, and MCP latency. The results come from one machine running a Release build with Vulkan validation enabled.

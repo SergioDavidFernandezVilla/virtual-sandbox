@@ -1,4 +1,5 @@
 #include "sandbox/ManifestParsing.hpp"
+#include "scene/SceneSerializer.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -163,16 +164,19 @@ std::filesystem::path shaderPathFromUtf8(std::string_view text) {
     return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(text.data()), text.size()));
 }
 
-Manifest readManifest(const std::filesystem::path& path) {
+Manifest readManifest(const std::filesystem::path& path, const SceneDocument* sceneDocument) {
     using namespace manifest_detail;
     try {
         const auto doc = toml::parse_file(displayPath(path));
         Manifest manifest;
         manifest.path = path;
-        const auto& scene = table(field(doc, "scene"));
-        manifest.name = string(field(scene, "name"));
-        manifest.resolution = dimensions<2>(field(scene, "resolution"));
+        const toml::table empty;
+        const auto& scene = sceneDocument ? empty : table(field(doc, "scene"));
+        manifest.name = sceneDocument ? sceneDocument->name : string(field(scene, "name"));
+        manifest.resolution = sceneDocument ? sceneDocument->resolution : dimensions<2>(field(scene, "resolution"));
         readResources(manifest, doc, scene);
+        if (sceneDocument)
+            manifest.camera = sceneDocument->camera;
         std::set<std::string> defined, passNames;
         for (const auto& [name, resource] : manifest.resources) {
             if (resource.pingPong)
@@ -187,6 +191,9 @@ Manifest readManifest(const std::filesystem::path& path) {
         const auto& passes = field(doc, "pass");
         for (const auto& entry : array(passes))
             manifest.passes.push_back(readPass(entry, manifest, defined, passNames));
+        for (const auto& pass : manifest.passes)
+            if (pass.graphics && pass.graphics->sceneSource && !sceneDocument)
+                throw ExperimentError({displayPath(path), pass.line, "Graphics source 'scene' requires a .vsb.toml scene"});
         if (!defined.contains("final"))
             invalid(passes, "At least one pass must write 'final'");
         return manifest;

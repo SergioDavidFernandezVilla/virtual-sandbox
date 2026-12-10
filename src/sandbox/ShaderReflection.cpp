@@ -1,4 +1,5 @@
 #include "sandbox/ShaderReflection.hpp"
+#include "sandbox/SceneGpu.hpp"
 #include <spirv_reflect.h>
 #include <algorithm>
 #include <memory>
@@ -181,14 +182,25 @@ ShaderLayout reflectShader(const ShaderBinary& shader, const PassSpec& sourcePas
         if (binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER) {
             if (namedBlock(binding.block, binding.name, "Camera"))
                 readCamera(result, binding, pass, stage);
-            else
+            else if (namedBlock(binding.block, binding.name, "SceneLights")) {
+                if (result.sceneLightsBinding || binding.block.padded_size != sizeof(GpuSceneLights))
+                    invalid(pass, "SceneLights requires the 384-byte std140 layout");
+                result.sceneLightsBinding = UniformBinding{binding.binding, stage};
+            } else {
                 readParams(result, binding, pass, stage);
+            }
         } else if (binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_IMAGE) {
             result.resources.push_back({name(binding.name), binding.binding, imageFormat(binding, pass),
                                         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, stage});
         } else if (binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
-            result.resources.push_back({name(binding.name), binding.binding, VK_FORMAT_UNDEFINED,
-                                        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage});
+            if (namedBlock(binding.block, binding.name, "SceneObjects")) {
+                if (result.sceneObjectsBinding)
+                    invalid(pass, "Only one SceneObjects block is supported");
+                result.sceneObjectsBinding = UniformBinding{binding.binding, stage};
+            } else {
+                result.resources.push_back({name(binding.name), binding.binding, VK_FORMAT_UNDEFINED,
+                                            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage});
+            }
         } else if (binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
                    binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLED_IMAGE ||
                    binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLER) {
@@ -228,6 +240,8 @@ ShaderLayout mergeLayouts(ShaderLayout vertex, const ShaderLayout& fragment, con
     }
     mergeUniform(vertex.paramBinding, fragment.paramBinding);
     mergeUniform(vertex.cameraBinding, fragment.cameraBinding);
+    mergeUniform(vertex.sceneObjectsBinding, fragment.sceneObjectsBinding);
+    mergeUniform(vertex.sceneLightsBinding, fragment.sceneLightsBinding);
     for (const auto& binding : fragment.resources) {
         const auto match = std::ranges::find(vertex.resources, binding.binding, &ResourceBinding::binding);
         if (match == vertex.resources.end())

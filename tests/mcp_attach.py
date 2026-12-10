@@ -143,7 +143,7 @@ def persistence():
         tool(5, "step_and_capture", frames=3, out="build/m4b_attach.png"),
     )
     assert set(first) == {1, 2, 3, 4, 5} and not diagnostics
-    assert len(first[2]["tools"]) == 7
+    assert len(first[2]["tools"]) == 8
     loaded = payload(first[3])
     assert loaded["status"] == "ok" and not loaded["shader_errors"]
     camera = payload(first[4])

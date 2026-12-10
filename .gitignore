@@ -42,6 +42,13 @@ standalone_layout.ini
 .idea/
 .codex/
 .agents/
+!/.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/vsb-architecture/
+/.agents/skills/vsb-architecture/*
+!/.agents/skills/vsb-architecture/SKILL.md
 .cursor/
 *.user
 *.suo
