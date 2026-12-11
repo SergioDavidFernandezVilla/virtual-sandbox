@@ -1,6 +1,7 @@
 #include "rhi/EngineControl.hpp"
 #include "control/ControlQueue.hpp"
 #include "core/PathText.hpp"
+#include "editor/EditorApp.hpp"
 #include "rhi/FrameRenderer.hpp"
 #include "sandbox/SandboxRuntime.hpp"
 #include <SDL3/SDL_events.h>
@@ -48,6 +49,13 @@ LoadResult EngineControl::loadResult(bool success) const {
 }
 
 ControlReply EngineControl::perform(const LoadExperiment& request) {
+    if (interactiveEditor_ && interactiveEditor_->awaitingLeaveDecision())
+        return ControlError{"Resolve the unsaved-scene dialog in the editor before loading."};
+    if (const auto* doc = runtime_.scene(); interactiveEditor_ && doc) {
+        const auto& bus = doc->commands;
+        if (bus.dirty_since_save() || bus.previewing(PreviewSource::inspector) || bus.previewing(PreviewSource::gizmo))
+            return ControlError{"Scene has unsaved changes. Finish any active edit and call scene_command with op save before loading."};
+    }
     auto path = shaderPathFromUtf8(request.path);
     if (project_ && path.is_relative())
         path = project_->root / path;

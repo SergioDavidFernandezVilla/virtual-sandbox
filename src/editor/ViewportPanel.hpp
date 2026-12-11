@@ -14,18 +14,20 @@ public:
     void resetSceneInput();
 
 private:
+    enum class Gesture { none, pick, orbit, pan, free };
     std::array<std::uint32_t, 2> candidate_{};
     std::chrono::steady_clock::time_point changed_{};
     bool sizeSent_ = false;
-    bool dragging_[3]{};
+    Gesture gesture_ = Gesture::none;
+    int gestureButton_ = -1;
     int gizmoMode_ = 1;
     bool local_ = true;
-    bool picking_ = false;
-    bool orbiting_ = false;
     bool hadGizmoPreview_ = false;
     std::string gizmoEntity_;
-    bool gizmo(SceneEditor& editor, Experiment& experiment, ImGuiViewportRect rect);
-    void sceneToolbar(SceneEditor& editor);
+    bool gizmo(SceneEditor& editor, Experiment& experiment, ImGuiViewportRect rect, bool canStart);
+    void sceneToolbar(SceneEditor& editor, bool compact);
     void sceneShortcuts(SceneEditor& editor);
+    void imageInput(Experiment& experiment, SceneEditor& editor, ImGuiViewportRect rect, float delta);
+    void clearGesture();
 };
 }

@@ -5,6 +5,8 @@
 #include "editor/ProjectPaths.hpp"
 #include "rhi/Engine.hpp"
 #include <iostream>
+#include <memory>
+#include <stdexcept>
 #include <string_view>
 
 namespace {
@@ -25,7 +27,7 @@ int run(int argc, char** argv) {
                      "               [--run EXPERIMENT.toml] [--no-hot-reload] [--camera x,y,z:tx,ty,tz]\n"
                      "               [--project DIR] [--config-dir DIR]\n"
                      "               [--mcp | --listen [host:port] | --mcp-attach [host:port] [--fallback-headless]]\n"
-                     "virtualSandbox --create-project DIR --name NAME [--template blank_compute|sdf_lab|gpu_sim|scene_3d]\n";
+                     "virtualSandbox --create-project DIR --name NAME [--template blank_compute|sdf_lab|gpu_sim|scene_3d|ecs_scene]\n";
         return 0;
     }
 
@@ -60,7 +62,7 @@ int run(int argc, char** argv) {
             rememberProject(options, created, report);
             return 0;
         }
-        if (!options.project.empty()) {
+        if (options.headless && !options.project.empty()) {
             project = vsb::ProjectManager::open(options.project);
             options.experiment = project->defaultExperiment;
             rememberProject(options, *project, report);
@@ -68,8 +70,22 @@ int run(int argc, char** argv) {
         vsb::Engine engine(options, report, std::move(project));
         if (options.listen) {
             vsb::ControlQueue control;
-            const vsb::TcpControlServer listener(control, *options.listen);
-            engine.run(&control, &listener);
+            std::unique_ptr<vsb::TcpControlServer> listener;
+            vsb::TcpStatus startupError;
+            try {
+                listener = std::make_unique<vsb::TcpControlServer>(control, *options.listen);
+            } catch (const std::exception& error) {
+                startupError.endpoint = options.listen->label();
+                startupError.error = error.what();
+                const auto message = "MCP " + startupError.endpoint + ": " + startupError.error;
+                if (options.headless)
+                    throw std::runtime_error(message);
+                report.logs.push(vsb::LogLevel::error, message);
+            }
+            if (listener)
+                engine.run(&control, listener.get());
+            else
+                engine.run(nullptr, nullptr, &startupError);
         } else if (options.mcp) {
             vsb::ControlQueue control;
             const vsb::McpServer server(control);

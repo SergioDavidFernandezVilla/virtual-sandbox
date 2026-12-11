@@ -46,6 +46,7 @@ public:
     std::string name;
     ShaderLayout layout;
     bool once;
+    bool writesSimulationState() const { return writesSimulationState_; }
 
 private:
     struct Uniform {
@@ -64,6 +65,7 @@ private:
     std::optional<GraphicsSpec> graphics_;
     const GpuMesh* mesh_;
     const SceneGpu* scene_;
+    bool writesSimulationState_ = false;
     ImageResource* color_ = nullptr;
     GpuImage depth_{};
     Uniform params_;

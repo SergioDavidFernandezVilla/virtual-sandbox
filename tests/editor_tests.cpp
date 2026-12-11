@@ -52,13 +52,16 @@ void testProjects(const fs::path& path) {
         manager.remember(project);
     }
     const auto recent = ProjectManager(configDir).recent();
-    check(recent.size() == 4 && recent.front().root.filename() == "scene_3d", "Recents must persist in newest order");
+    check(recent.size() == projectTemplates.size() && recent.front().root.filename() == "ecs_scene",
+        "Recents must persist in newest order");
+    check(ProjectManager::open(recent.front().root).defaultExperiment.filename() == "scene.vsb.toml",
+        "ECS projects must open the scene as the default experiment");
     check(recent.front().available && recent.front().lastOpened > 0, "Recent metadata was lost");
     manager.remember(ProjectManager::open(recent.back().root));
     auto updated = manager.recent();
-    check(updated.size() == 4 && updated.front().root == recent.back().root, "Recents must deduplicate");
+    check(updated.size() == projectTemplates.size() && updated.front().root == recent.back().root, "Recents must deduplicate");
     manager.forget(recent.front().root);
-    check(manager.recent().size() == 3, "Remove recent entry");
+    check(manager.recent().size() == projectTemplates.size() - 1, "Remove recent entry");
     fs::remove(recent.back().root / "project.vsb.toml");
     updated = manager.recent();
     check(!updated.front().available, "Missing projects must be marked unavailable");
@@ -107,7 +110,8 @@ void testAssets(const fs::path& path) {
     const auto experiment = AssetOps::create_file_from_template(root, "materials", "test", FileTemplate::Experiment);
     check(experiment && fs::is_regular_file(experiment.path.parent_path() / "main.comp"), "Scaffold experiment");
     check(readSkill(root).find("test/") != std::string::npos, "Add scaffolded experiment to architecture skill");
-    check(bool(AssetOps::rename_entry(root, "materials", "surfaces")), "Rename folder");
+    const auto renamed = AssetOps::rename_entry(root, "materials", "surfaces");
+    check(bool(renamed), "Rename folder: " + renamed.error);
     const auto renamedSkill = readSkill(root);
     check(renamedSkill.find("materials/") == std::string::npos && renamedSkill.find("surfaces/") != std::string::npos,
         "Rename folder in architecture skill");
@@ -127,6 +131,16 @@ void testAssets(const fs::path& path) {
     check(!AssetOps::delete_entry(root, "../escape"), "Reject traversal during delete");
     check(!AssetOps::delete_entry(root, {}), "Reject root deletion");
     check(!AssetOps::resolve(root, fs::absolute(path)), "Reject absolute paths");
+
+    const auto scene = AssetOps::create_scene(root, {}, "Stage");
+    check(scene && scene.path.filename() == "Stage.vsb.toml" &&
+        fs::is_regular_file(root / "Stage.assets/pipeline.toml"), "Scaffold an empty ECS scene and its pipeline");
+    check(bool(AssetOps::create_scene(root, {}, "Shot.vsb.toml", "Stage.assets/pipeline.toml")),
+        "Reuse an existing pipeline for a second scene");
+    check(!AssetOps::create_scene(root, {}, "Stage.vsb.toml"), "Never overwrite a scene");
+    check(!AssetOps::create_scene(root, {}, "PROJECT.vsb.toml"), "Protect the project manifest");
+    check(!AssetOps::create_scene(root, {}, "bad.toml"), "Reject an invalid scene filename");
+    check(!AssetOps::create_scene(root, {}, "Broken", "../outside.toml"), "Reject an external pipeline");
 
     fs::create_directory(path / "outside");
     std::ofstream(path / "outside/untouched.txt") << "outside";

@@ -2,8 +2,12 @@
 #include "core/PathText.hpp"
 #include "editor/ProjectSkillSync.hpp"
 #include "editor/ProjectTemplates.hpp"
+#include "EmbeddedProjectTemplates.hpp"
+#include <toml++/toml.hpp>
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
+#include <sstream>
 #include <stdexcept>
 
 namespace vsb {
@@ -166,6 +170,64 @@ AssetResult AssetOps::create_file_from_template(const fs::path& root, const fs::
         }
         target.path /= "experiment.toml";
         return syncAfterChange(root, std::move(target));
+    });
+}
+
+AssetResult AssetOps::create_scene(const fs::path& root, const fs::path& parent, std::string_view name,
+                                   const fs::path& pipeline) {
+    return perform([&]() -> AssetResult {
+        constexpr std::string_view suffix = ".vsb.toml";
+        if (name.ends_with(suffix))
+            name.remove_suffix(suffix.size());
+        if (!validName(name) || name.ends_with(".toml"))
+            return failure("Enter a scene name or a filename ending in .vsb.toml.");
+        auto filename = std::string(name) + std::string(suffix);
+        auto normalized = filename;
+        std::ranges::transform(filename, normalized.begin(), [](unsigned char byte) {
+            return static_cast<char>(std::tolower(byte));
+        });
+        if (normalized == "project.vsb.toml")
+            return failure("project.vsb.toml is reserved for the project manifest.");
+        auto target = destination(root, parent, filename);
+        if (!target)
+            return target;
+        if (present(target.path))
+            return failure("A scene with that name already exists.");
+
+        fs::path relativePipeline, assets;
+        if (pipeline.empty()) {
+            assets = target.path.parent_path() / pathFromText(std::string(name) + ".assets");
+            relativePipeline = assets.filename() / "pipeline.toml";
+        } else {
+            const auto source = resolve(root, pipeline);
+            if (!source)
+                return source;
+            if (source.path.extension() != ".toml" || pathText(source.path.filename()).ends_with(suffix) ||
+                !fs::is_regular_file(source.path))
+                return failure("Choose an existing pipeline .toml inside the project.");
+            const auto manifest = toml::parse_file(pathText(source.path));
+            const auto* passes = manifest["pass"].as_array();
+            if (!passes || passes->empty())
+                return failure("The pipeline must declare at least one pass.");
+            relativePipeline = source.path.lexically_relative(target.path.parent_path());
+        }
+        std::ostringstream content;
+        content << toml::table{{"scene", toml::table{{"name", name}, {"pipeline", pathText(relativePipeline)}}}} << '\n';
+        if (!assets.empty() && !fs::create_directory(assets))
+            return failure("A companion assets folder with that name already exists.");
+        try {
+            if (!assets.empty())
+                for (const auto& file : templates::ecs_scene)
+                    if (file.name != "scene.vsb.toml")
+                        writeFile(assets / pathFromText(file.name), file.content);
+            writeFile(target.path, content.str());
+        } catch (...) {
+            std::error_code ignored;
+            if (!assets.empty())
+                fs::remove_all(assets, ignored);
+            throw;
+        }
+        return target;
     });
 }
 

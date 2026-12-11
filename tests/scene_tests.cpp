@@ -79,6 +79,18 @@ int main() {
         bus.finishPreview(PreviewSource::inspector);
         require(bus.undoDepth() == depth + 1 && bus.undo() && scene.entity("leaf") == leaf, "Single drag commit");
         bus.execute(SetLight{"leaf", LightEdit{LightComponent::Point, glm::vec3{0.3f}, 2.0f, 5.0f}});
+        const auto beforeLightDrag = bus.undoDepth();
+        bus.preview(PreviewSource::inspector, SetLight{"leaf", LightEdit{{}, {}, 4.0f, {}}});
+        bus.preview(PreviewSource::inspector, SetLight{"leaf", LightEdit{{}, {}, 8.0f, {}}});
+        require(bus.undoDepth() == beforeLightDrag && scene.entity("leaf").light->intensity == 8.0f, "Live light preview");
+        bus.finishPreview(PreviewSource::inspector);
+        require(bus.undoDepth() == beforeLightDrag + 1 && bus.undoLabel() == "Edit Light", "One labeled light command");
+        require(bus.undo() && scene.entity("leaf").light->intensity == 2.0f && bus.redoLabel() == "Edit Light", "Undo light gesture");
+        require(bus.redo() && scene.entity("leaf").light->intensity == 8.0f, "Redo light gesture");
+        const auto mesh = scene.entity("leaf").mesh;
+        bus.preview(PreviewSource::inspector, SetMesh{"leaf", MeshEdit{{}, glm::vec4{0.2f}, {}}});
+        bus.cancelPreview(PreviewSource::inspector);
+        require(scene.entity("leaf").mesh == mesh && bus.undoDepth() == beforeLightDrag + 1, "Cancel mesh gesture");
 
         const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
         const auto path = std::filesystem::absolute("test-" + std::to_string(stamp) + ".vsb.toml");

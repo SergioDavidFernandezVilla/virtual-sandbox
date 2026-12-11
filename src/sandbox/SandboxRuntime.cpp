@@ -115,8 +115,9 @@ void SandboxRuntime::showError(ShaderError error) {
     report_.shaderErrors.assign(1, std::move(error));
 }
 
-bool SandboxRuntime::attempt(const std::filesystem::path& path, bool preserve, bool forceAssets) {
+bool SandboxRuntime::attempt(std::filesystem::path path, bool preserve, bool forceAssets, bool background) {
     const bool watchFiles = !options_.headless && options_.hotReload;
+    const bool keepLoadIssue = background && issue_ && !issue_->reload && issue_->path != path;
     report_.declarative = true;
     try {
         std::unique_ptr<SceneDocument> next;
@@ -131,6 +132,8 @@ bool SandboxRuntime::attempt(const std::filesystem::path& path, bool preserve, b
             scene_ = std::move(next);
         if (watchFiles)
             watch(manifest, true);
+        if (!keepLoadIssue)
+            issue_.reset();
         report_.logs.push(LogLevel::info, std::string(preserve ? "Reloaded " : "Loaded ") + manifest.name);
         return true;
     } catch (const ExperimentError& error) {
@@ -138,6 +141,8 @@ bool SandboxRuntime::attempt(const std::filesystem::path& path, bool preserve, b
     } catch (const std::exception& error) {
         showError({displayPath(path), 0, error.what()});
     }
+    if (!keepLoadIssue)
+        issue_ = RuntimeIssue{std::move(path), preserve, report_.shaderErrors.front()};
     return false;
 }
 
@@ -148,6 +153,11 @@ bool SandboxRuntime::load(const std::filesystem::path& path) {
             watcher_.watch({path});
     }
     return attempt(path, false);
+}
+
+void SandboxRuntime::suspendFailedLoadWatch() {
+    if (!current_)
+        watcher_.watch({});
 }
 
 bool SandboxRuntime::resize(VkExtent2D extent) {
@@ -185,6 +195,7 @@ void SandboxRuntime::unload() {
     viewportExtent_.reset();
     manifestPath_.clear();
     activeShaders_.clear();
+    issue_.reset();
     watcher_.watch({});
     report_.experiment.clear();
     report_.passes.clear();
@@ -195,12 +206,14 @@ void SandboxRuntime::unload() {
 
 bool SandboxRuntime::reload(bool manual, bool forceAssets) {
     if (manifestPath_.empty()) {
-        if (manual)
+        if (manual) {
             showError({"", 0, "No experiment to reload"});
+            issue_ = RuntimeIssue{{}, true, report_.shaderErrors.front()};
+        }
         return false;
     }
     if (!manual && (options_.headless || !options_.hotReload || !watcher_.changed()))
         return false;
-    return attempt(manifestPath_, true, forceAssets);
+    return attempt(scene_ ? scene_->path : manifestPath_, true, forceAssets, !manual);
 }
 }

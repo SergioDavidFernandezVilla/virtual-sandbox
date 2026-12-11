@@ -20,6 +20,8 @@ public:
                                      std::string_view name);
     static AssetResult create_file_from_template(const std::filesystem::path& root,
         const std::filesystem::path& parent, std::string_view name, FileTemplate type);
+    static AssetResult create_scene(const std::filesystem::path& root, const std::filesystem::path& parent,
+        std::string_view name, const std::filesystem::path& pipeline = {});
     static AssetResult rename_entry(const std::filesystem::path& root, const std::filesystem::path& relative,
                                     std::string_view newName);
     static AssetResult delete_entry(const std::filesystem::path& root, const std::filesystem::path& relative);

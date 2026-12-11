@@ -2,23 +2,26 @@
 #include <imgui.h>
 
 namespace vsb {
-void cameraControls(Camera& camera, float delta, bool shortcuts, bool hover, bool left, bool middle, bool right, bool resetShortcut) {
+void cameraControls(Camera& camera, float delta, bool keyboard, bool hover, bool orbit, bool pan, bool freeLook,
+                    bool resetShortcut) {
     const auto& io = ImGui::GetIO();
-    if (shortcuts && ImGui::IsKeyPressed(ImGuiKey_C, false))
+    if (keyboard && !freeLook && ImGui::Shortcut(ImGuiKey_C))
         camera.setMode(camera.mode() == CameraMode::orbit ? CameraMode::free : CameraMode::orbit);
-    if (shortcuts && resetShortcut && !io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_R, false))
+    if (keyboard && !freeLook && resetShortcut && ImGui::Shortcut(ImGuiKey_R))
         camera.reset();
 
     const auto mouse = io.MouseDelta;
     if (camera.mode() == CameraMode::orbit) {
-        if (middle || (left && io.KeyShift))
+        if (pan)
             camera.pan(mouse.x, mouse.y);
-        else if (left)
+        else if (orbit)
             camera.rotate(-mouse.x, -mouse.y);
         if (hover && io.MouseWheel)
             camera.zoom(io.MouseWheel);
-    } else if (right) {
+    } else if (freeLook) {
         camera.rotate(mouse.x, mouse.y);
+        if (!keyboard || io.KeyCtrl || io.KeyAlt || io.KeySuper)
+            return;
         const auto axis = [](ImGuiKey positive, ImGuiKey negative) {
             return static_cast<float>(ImGui::IsKeyDown(positive)) - static_cast<float>(ImGui::IsKeyDown(negative));
         };

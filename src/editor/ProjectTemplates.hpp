@@ -3,7 +3,7 @@
 #include <string_view>
 
 namespace vsb {
-enum class ProjectTemplate { blank_compute, sdf_lab, gpu_sim, scene_3d };
+enum class ProjectTemplate { blank_compute, sdf_lab, gpu_sim, scene_3d, ecs_scene };
 
 struct TemplateInfo {
     ProjectTemplate type;
@@ -17,6 +17,7 @@ inline constexpr std::array projectTemplates{
     TemplateInfo{ProjectTemplate::sdf_lab, "sdf_lab", "SDF Lab", "Ray march with camera controls, HDR color and ACES tonemapping."},
     TemplateInfo{ProjectTemplate::gpu_sim, "gpu_sim", "GPU Simulation", "Particles, a one-time SSBO initializer and ping-pong trails."},
     TemplateInfo{ProjectTemplate::scene_3d, "scene_3d", "3D Scene", "A self-contained glTF mesh rendered with Reverse-Z depth."},
+    TemplateInfo{ProjectTemplate::ecs_scene, "ecs_scene", "ECS Scene", "An editable entity hierarchy with meshes and lights."},
 };
 
 inline constexpr std::string_view blankShader = R"GLSL(#version 450

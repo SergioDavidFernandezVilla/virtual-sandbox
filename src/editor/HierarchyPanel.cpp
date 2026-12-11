@@ -92,6 +92,8 @@ void HierarchyPanel::draw(SceneEditor& editor) {
     auto& scene = editor.document->scene;
     if (ImGui::SmallButton("Create Entity"))
         pending_ = child({}, "Entity");
+    if (scene.roots().empty())
+        ImGui::TextDisabled("This scene has no entities.");
     for (const auto& id : scene.roots())
         node(editor, id);
     if (!rename_.empty() && scene.contains(rename_)) {
@@ -111,9 +113,11 @@ void HierarchyPanel::draw(SceneEditor& editor) {
         ImGui::TextDisabled("Drop here to move to root");
     ImGui::InvisibleButton("##root-drop", {area.x, glm::max(24.0f, ImGui::GetContentRegionAvail().y)});
     acceptDrop({});
+    editor.historyShortcuts();
     if (!editor.selected.empty() && ImGui::IsWindowFocused() && !ImGui::GetIO().WantTextInput &&
+        !ImGui::IsAnyItemActive() && !ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
         !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) &&
-        ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+        ImGui::Shortcut(ImGuiKey_Delete))
         pending_ = DeleteEntity{editor.selected};
     if (pending_ || !duplicate_.empty()) {
         editor.edit([&](CommandBus& bus) {

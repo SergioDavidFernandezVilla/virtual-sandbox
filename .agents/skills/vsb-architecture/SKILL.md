@@ -37,7 +37,7 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
       src/ — 1 cpp/hpp — Entry point and C++20 engine modules.
         control/ — 17 cpp/hpp — MCP protocol, local transports, and command queue.
         core/ — 13 cpp/hpp — CLI, reverse-Z camera, reports, and shared utilities.
-        editor/ — 29 cpp/hpp — Project Hub, Workspace, project and file operations.
+        editor/ — 30 cpp/hpp — Project Hub, Workspace, project and file operations.
         rhi/ — 18 cpp/hpp — Vulkan resources, synchronization, presentation, and readback.
         sandbox/ — 36 cpp/hpp, 1 other — Manifests, passes, reflection, simulation, and asset loading.
         scene/ — 10 cpp/hpp — ECS, hierarchy, TOML serialization, picking, and command history.
