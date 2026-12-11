@@ -17,6 +17,8 @@ public:
     void clear();
     bool can_undo() const { return !undo_.empty(); }
     bool can_redo() const { return !redo_.empty(); }
+    std::string_view undoLabel() const { return can_undo() ? undo_.back().label : std::string_view{}; }
+    std::string_view redoLabel() const { return can_redo() ? redo_.back().label : std::string_view{}; }
     std::size_t undoDepth() const { return undo_.size(); }
     std::size_t redoDepth() const { return redo_.size(); }
     bool dirty_since_save() const { return current_ != saved_; }
@@ -24,6 +26,8 @@ public:
 
     bool previewing(PreviewSource source) const { return preview_ && preview_->source == source; }
     void preview(PreviewSource source, const std::string& id, const TransformComponent& transform);
+    void preview(PreviewSource source, const SetMesh& edit);
+    void preview(PreviewSource source, const SetLight& edit);
     void finishPreview(PreviewSource source);
     void cancelPreview();
     void cancelPreview(PreviewSource source);
@@ -35,15 +39,18 @@ private:
     struct Entry {
         std::vector<Change> changes;
         std::size_t before = 0, after = 0;
+        std::string label;
     };
     struct Preview {
         PreviewSource source;
-        std::string id;
-        TransformComponent before;
+        SceneEntity before;
+        std::string_view label;
     };
     void apply(const Snapshot& from, const Snapshot& to);
     void prepareHistory(const Entry& entry, bool undoing);
     Change perform(const SceneOp& op);
+    void commit(Entry entry);
+    void previewEdit(PreviewSource source, const std::string& id, const SceneOp& op, std::string_view label);
 
     Scene& scene_;
     std::size_t capacity_;

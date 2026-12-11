@@ -14,7 +14,6 @@ namespace vsb {
 namespace fs = std::filesystem;
 namespace {
 constexpr auto manifestName = "project.vsb.toml";
-constexpr auto defaultExperiment = "experiments/main/experiment.toml";
 constexpr std::size_t maxRecent = 12;
 
 void write(const fs::path& path, std::string_view text) {
@@ -42,6 +41,8 @@ void fillProject(const fs::path& root, std::string_view name, ProjectTemplate ty
                                   "assets/models", "captures"})
         fs::create_directories(root / directory);
     const auto main = root / "experiments/main";
+    const auto defaultExperiment = type == ProjectTemplate::ecs_scene ?
+        "experiments/main/scene.vsb.toml" : "experiments/main/experiment.toml";
     switch (type) {
     case ProjectTemplate::blank_compute:
         write(main / "experiment.toml", blankExperiment);
@@ -50,6 +51,7 @@ void fillProject(const fs::path& root, std::string_view name, ProjectTemplate ty
     case ProjectTemplate::sdf_lab: writeTemplate(main, templates::sdf_lab); break;
     case ProjectTemplate::gpu_sim: writeTemplate(main, templates::gpu_sim); break;
     case ProjectTemplate::scene_3d: writeTemplate(main, templates::scene_3d); break;
+    case ProjectTemplate::ecs_scene: writeTemplate(main, templates::ecs_scene); break;
     }
     write(root / manifestName, encode(toml::table{{"project", toml::table{
         {"name", name}, {"engine_version", "0.6.0"}, {"default_experiment", defaultExperiment}}}}));

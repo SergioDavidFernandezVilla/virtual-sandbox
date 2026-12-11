@@ -22,6 +22,7 @@ struct ViewportState {
     bool playing = true;
     bool step = false;
     bool renderedImage = false;
+    bool resizeFailed = false;
     std::optional<std::array<std::uint32_t, 2>> resize;
 };
 }

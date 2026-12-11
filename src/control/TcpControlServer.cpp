@@ -96,6 +96,7 @@ struct TcpControlServer::Impl {
     ShutdownSignals signals;
     mutable std::mutex statusMutex;
     std::string lastTool;
+    std::string error;
     std::atomic<std::size_t> count{0};
     std::jthread worker;
 
@@ -176,8 +177,13 @@ struct TcpControlServer::Impl {
                 }
                 count.store(clients.size(), std::memory_order_relaxed);
             }
-        } catch (const std::exception& error) {
-            std::fprintf(stderr, "[vsb] MCP listener: %s\n", error.what());
+        } catch (const std::exception& failure) {
+            std::fprintf(stderr, "[vsb] MCP listener: %s\n", failure.what());
+            {
+                const std::scoped_lock lock(statusMutex);
+                error = failure.what();
+                count.store(0, std::memory_order_relaxed);
+            }
             queue.stop();
         }
         count.store(0, std::memory_order_relaxed);
@@ -190,6 +196,6 @@ TcpControlServer::~TcpControlServer() = default;
 
 TcpStatus TcpControlServer::status() const {
     const std::scoped_lock lock(impl_->statusMutex);
-    return {impl_->label, impl_->count.load(std::memory_order_relaxed), impl_->lastTool};
+    return {impl_->label, impl_->count.load(std::memory_order_relaxed), impl_->lastTool, impl_->error};
 }
 }

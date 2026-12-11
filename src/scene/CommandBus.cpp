@@ -3,6 +3,20 @@
 #include <type_traits>
 
 namespace vsb {
+namespace {
+std::string_view commandLabel(const SceneOp& op) {
+    return std::visit([](const auto& value) -> std::string_view {
+        using T = std::decay_t<decltype(value)>;
+        if constexpr (std::is_same_v<T, CreateEntity>) return "Create Entity";
+        if constexpr (std::is_same_v<T, DeleteEntity>) return "Delete Entity";
+        if constexpr (std::is_same_v<T, ReparentEntity>) return "Reparent Entity";
+        if constexpr (std::is_same_v<T, SetTransform>) return "Transform";
+        if constexpr (std::is_same_v<T, SetMetadata>) return "Rename Entity";
+        if constexpr (std::is_same_v<T, SetMesh>) return value.value ? "Edit Mesh" : "Remove Mesh";
+        if constexpr (std::is_same_v<T, SetLight>) return value.value ? "Edit Light" : "Remove Light";
+    }, op);
+}
+}
 void CommandBus::apply(const Snapshot& from, const Snapshot& to) {
     if (to.empty()) {
         scene_.erase(from.front().identity.id);
@@ -86,6 +100,10 @@ CommandBus::Change CommandBus::perform(const SceneOp& op) {
 std::vector<std::string> CommandBus::execute(const BatchCommand& ops) {
     cancelPreview();
     Entry entry;
+    if (ops.size() == 1)
+        entry.label = commandLabel(ops.front());
+    else
+        entry.label = "Batch Edit";
     entry.changes.reserve(ops.size());
     std::vector<std::string> created;
     try {
@@ -102,8 +120,12 @@ std::vector<std::string> CommandBus::execute(const BatchCommand& ops) {
             apply(it->after, it->before);
         throw;
     }
-    if (entry.changes.empty())
-        return created;
+    if (!entry.changes.empty())
+        commit(std::move(entry));
+    return created;
+}
+
+void CommandBus::commit(Entry entry) {
     entry.before = current_;
     entry.after = ++serial_;
     current_ = entry.after;
@@ -113,7 +135,6 @@ std::vector<std::string> CommandBus::execute(const BatchCommand& ops) {
         if (undo_.size() > capacity_)
             undo_.pop_front();
     }
-    return created;
 }
 
 void CommandBus::prepareHistory(const Entry& entry, bool undoing) {
@@ -159,30 +180,41 @@ void CommandBus::clear() {
 }
 
 void CommandBus::preview(PreviewSource source, const std::string& id, const TransformComponent& transform) {
-    if (preview_ && (preview_->source != source || preview_->id != id))
+    previewEdit(source, id, SetTransform{id, transform.position, transform.rotation_deg, transform.scale}, "Transform");
+}
+
+void CommandBus::preview(PreviewSource source, const SetMesh& edit) {
+    previewEdit(source, edit.id, edit, "Edit Mesh");
+}
+
+void CommandBus::preview(PreviewSource source, const SetLight& edit) {
+    previewEdit(source, edit.id, edit, "Edit Light");
+}
+
+void CommandBus::previewEdit(PreviewSource source, const std::string& id, const SceneOp& op, std::string_view label) {
+    if (preview_ && (preview_->source != source || preview_->before.identity.id != id || preview_->label != label))
         cancelPreview();
-    auto value = scene_.entity(id);
-    if (value.transform == transform)
-        return;
-    if (!preview_)
-        preview_ = Preview{source, id, value.transform};
-    value.transform = transform;
-    scene_.replace(value);
+    auto change = perform(op);
+    if (!preview_ && !change.before.empty())
+        preview_ = Preview{source, std::move(change.before.front()), label};
 }
 
 void CommandBus::finishPreview(PreviewSource source) {
     if (preview_ && preview_->source == source) {
-        const auto value = scene_.entity(preview_->id);
-        execute(SetTransform{value.identity.id, value.transform.position, value.transform.rotation_deg,
-                             value.transform.scale});
+        const auto value = scene_.entity(preview_->before.identity.id);
+        if (value != preview_->before) {
+            Entry entry;
+            entry.label = preview_->label;
+            entry.changes.push_back({{preview_->before}, {value}});
+            commit(std::move(entry));
+        }
+        preview_.reset();
     }
 }
 
 void CommandBus::cancelPreview() {
     if (preview_) {
-        auto value = scene_.entity(preview_->id);
-        value.transform = preview_->before;
-        scene_.replace(value);
+        scene_.replace(preview_->before);
         preview_.reset();
     }
 }

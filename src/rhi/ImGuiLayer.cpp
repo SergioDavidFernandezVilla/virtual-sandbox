@@ -1,67 +1,107 @@
 #include "rhi/ImGuiLayer.hpp"
 #include "core/PathText.hpp"
-#include <SDL3/SDL_stdinc.h>
+#include "editor/EditorTheme.hpp"
+#include <SDL3/SDL_video.h>
+#include <SDL3/SDL_events.h>
 #include <imgui.h>
 #include <ImGuizmo.h>
 #include <backends/imgui_impl_sdl3.h>
 #include <backends/imgui_impl_vulkan.h>
+#include <cmath>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 namespace vsb {
 namespace {
-void loadEditorFont(ImGuiIO& io) {
+ImFont* loadEditorFont(ImFontAtlas& atlas, float size, float density, bool heading) {
 #ifdef _WIN32
-    const auto* windows = SDL_getenv("SystemRoot");
-    const auto font = windows ? pathFromText(windows) / "Fonts/segoeui.ttf" : std::filesystem::path{};
+    wchar_t windows[MAX_PATH]{};
+    const auto length = GetSystemWindowsDirectoryW(windows, MAX_PATH);
+    const auto directory = length && length < MAX_PATH ? std::filesystem::path(windows) / "Fonts" : std::filesystem::path{};
+    const auto font = directory.empty() ? directory : directory / (heading ? "seguisb.ttf" : "segoeui.ttf");
 #elif defined(__APPLE__)
-    const std::filesystem::path font = "/System/Library/Fonts/Supplemental/Arial.ttf";
+    const std::filesystem::path font = heading ? "/System/Library/Fonts/Supplemental/Arial Bold.ttf" :
+        "/System/Library/Fonts/Supplemental/Arial.ttf";
 #else
-    const std::filesystem::path font = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
+    const std::filesystem::path font = heading ? "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" :
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
 #endif
+    ImFontConfig config;
+    config.SizePixels = size;
+    config.RasterizerDensity = density;
     std::error_code error;
     if (std::filesystem::is_regular_file(font, error))
-        io.Fonts->AddFontFromFileTTF(pathText(font).c_str(), 15.0f);
+        if (auto* loaded = atlas.AddFontFromFileTTF(pathText(font).c_str(), size, &config))
+            return loaded;
+    return atlas.AddFontDefault(&config);
 }
 
-void applyEditorTheme() {
-    ImGui::StyleColorsDark();
+void applyEditorTheme(float scale) {
+    using namespace editorTheme;
     auto& style = ImGui::GetStyle();
-    style.WindowPadding = {12, 10};
-    style.FramePadding = {8, 5};
-    style.ItemSpacing = {8, 7};
+    style = ImGuiStyle{};
+    ImGui::StyleColorsDark(&style);
+    style.WindowPadding = {10, 8};
+    style.FramePadding = {6, 4};
+    style.ItemSpacing = {8, 5};
     style.ItemInnerSpacing = {6, 5};
-    style.WindowRounding = 5;
-    style.ChildRounding = 5;
-    style.PopupRounding = 5;
-    style.FrameRounding = 4;
-    style.TabRounding = 4;
-    style.ScrollbarRounding = 6;
+    style.WindowRounding = 4;
+    style.ChildRounding = 3;
+    style.PopupRounding = 4;
+    style.FrameRounding = 3;
+    style.TabRounding = 3;
+    style.ScrollbarRounding = 4;
     style.WindowBorderSize = 1;
     style.ChildBorderSize = 1;
-    style.TabBorderSize = 0;
+    style.PopupBorderSize = 1;
+    style.TabBarBorderSize = 1;
+    style.TabBarOverlineSize = 2;
     style.DockingSeparatorSize = 2;
+    style.DisabledAlpha = 0.68f;
     style.WindowMinSize = {96, 64};
+    style.ScaleAllSizes(scale);
     auto& colors = style.Colors;
-    colors[ImGuiCol_Text] = {0.91f, 0.93f, 0.96f, 1};
-    colors[ImGuiCol_TextDisabled] = {0.59f, 0.64f, 0.71f, 1};
-    colors[ImGuiCol_WindowBg] = {0.108f, 0.121f, 0.143f, 1};
-    colors[ImGuiCol_ChildBg] = {0.087f, 0.098f, 0.117f, 1};
-    colors[ImGuiCol_PopupBg] = {0.125f, 0.143f, 0.169f, 1};
-    colors[ImGuiCol_Border] = {0.23f, 0.27f, 0.32f, 1};
-    colors[ImGuiCol_FrameBg] = {0.152f, 0.173f, 0.205f, 1};
-    colors[ImGuiCol_MenuBarBg] = {0.138f, 0.154f, 0.180f, 1};
-    colors[ImGuiCol_DockingEmptyBg] = {0.064f, 0.072f, 0.088f, 1};
-    colors[ImGuiCol_DockingPreview] = {0.41f, 0.65f, 0.91f, 0.65f};
-    colors[ImGuiCol_TitleBg] = colors[ImGuiCol_ChildBg];
-    colors[ImGuiCol_TitleBgActive] = colors[ImGuiCol_MenuBarBg];
-    colors[ImGuiCol_Button] = colors[ImGuiCol_FrameBg];
-    colors[ImGuiCol_Tab] = colors[ImGuiCol_ChildBg];
-    colors[ImGuiCol_TabSelected] = colors[ImGuiCol_FrameBg];
-    colors[ImGuiCol_TabSelectedOverline] = {0.41f, 0.65f, 0.91f, 1};
-    colors[ImGuiCol_Header] = {0.178f, 0.29f, 0.41f, 1};
+    colors[ImGuiCol_Text] = text;
+    colors[ImGuiCol_TextDisabled] = secondary;
+    colors[ImGuiCol_WindowBg] = colors[ImGuiCol_TabDimmed] = panel;
+    colors[ImGuiCol_ChildBg] = colors[ImGuiCol_DockingEmptyBg] = canvas;
+    colors[ImGuiCol_PopupBg] = colors[ImGuiCol_MenuBarBg] = elevated;
+    colors[ImGuiCol_Border] = border;
+    colors[ImGuiCol_Separator] = colors[ImGuiCol_TableBorderLight] = separator;
+    colors[ImGuiCol_SeparatorHovered] = inactiveFocus;
+    colors[ImGuiCol_SeparatorActive] = focus;
+    colors[ImGuiCol_TableBorderStrong] = border;
+    colors[ImGuiCol_DockingPreview] = rgb(0x8CA8C4, 0.65f);
+    colors[ImGuiCol_TitleBg] = colors[ImGuiCol_TitleBgCollapsed] = panel;
+    colors[ImGuiCol_TitleBgActive] = elevated;
+    colors[ImGuiCol_Button] = colors[ImGuiCol_FrameBg] = field;
+    colors[ImGuiCol_Tab] = panel;
+    colors[ImGuiCol_TabSelected] = selectedTab;
+    colors[ImGuiCol_TabDimmedSelected] = field;
+    colors[ImGuiCol_TabSelectedOverline] = colors[ImGuiCol_NavCursor] = focus;
+    colors[ImGuiCol_TabDimmedSelectedOverline] = inactiveFocus;
+    colors[ImGuiCol_CheckMark] = colors[ImGuiCol_SliderGrab] = focus;
+    colors[ImGuiCol_SliderGrabActive] = text;
+    colors[ImGuiCol_ScrollbarBg] = panel;
+    colors[ImGuiCol_ScrollbarGrab] = separator;
+    colors[ImGuiCol_ScrollbarGrabHovered] = border;
+    colors[ImGuiCol_ScrollbarGrabActive] = inactiveFocus;
+    colors[ImGuiCol_ResizeGrip] = separator;
+    colors[ImGuiCol_ResizeGripHovered] = inactiveFocus;
+    colors[ImGuiCol_ResizeGripActive] = focus;
+    colors[ImGuiCol_Header] = selection;
     colors[ImGuiCol_HeaderHovered] = colors[ImGuiCol_ButtonHovered] = colors[ImGuiCol_TabHovered] =
-        colors[ImGuiCol_FrameBgHovered] = {0.23f, 0.35f, 0.49f, 1};
-    colors[ImGuiCol_HeaderActive] = colors[ImGuiCol_ButtonActive] = colors[ImGuiCol_FrameBgActive] =
-        {0.27f, 0.40f, 0.55f, 1};
+        colors[ImGuiCol_FrameBgHovered] = hovered;
+    colors[ImGuiCol_HeaderActive] = colors[ImGuiCol_ButtonActive] = colors[ImGuiCol_FrameBgActive] = selection;
+    colors[ImGuiCol_TextSelectedBg] = rgb(0x8CA8C4, 0.30f);
 }
 
 void checkBackend(VkResult result) {
@@ -69,7 +109,7 @@ void checkBackend(VkResult result) {
 }
 }
 
-ImGuiLayer::ImGuiLayer(SDL_Window* window, const VulkanContext& gpu) : gpu_(gpu) {
+ImGuiLayer::ImGuiLayer(SDL_Window* window, const VulkanContext& gpu) : gpu_(gpu), window_(window) {
     IMGUI_CHECKVERSION();
     if (!ImGui::CreateContext())
         throw std::runtime_error("Cannot create ImGui context");
@@ -78,8 +118,7 @@ ImGuiLayer::ImGuiLayer(SDL_Window* window, const VulkanContext& gpu) : gpu_(gpu)
     io.IniFilename = nullptr;
     io.LogFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_NavEnableKeyboard;
-    loadEditorFont(io);
-    applyEditorTheme();
+    refreshScale();
     if (!ImGui_ImplSDL3_InitForVulkan(window))
         throw std::runtime_error("Cannot initialize SDL for ImGui");
     cleanup_.push([] { ImGui_ImplSDL3_Shutdown(); });
@@ -146,9 +185,38 @@ void ImGuiLayer::releaseViewport() {
 
 void ImGuiLayer::process(const SDL_Event& event) {
     ImGui_ImplSDL3_ProcessEvent(&event);
+    if ((event.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) &&
+        event.window.windowID == SDL_GetWindowID(window_))
+        scaleDirty_ = true;
+}
+
+void ImGuiLayer::refreshScale() {
+    const float reportedDensity = SDL_GetWindowPixelDensity(window_);
+    const float density = std::isfinite(reportedDensity) && reportedDensity > 0 ? reportedDensity : 1.0f;
+    const float displayScale = SDL_GetWindowDisplayScale(window_);
+    const float scale = std::isfinite(displayScale) && displayScale > 0 ? displayScale / density : 1.0f;
+    scaleDirty_ = false;
+    if (scale == uiScale_ && density == pixelDensity_)
+        return;
+
+    // Frames can still be using the old atlas when the Hub has no active experiment.
+    if (vulkanReady_) {
+        VK_CHECK(vkDeviceWaitIdle(gpu_.device));
+        ImGui_ImplVulkan_DestroyFontsTexture();
+    }
+    auto& io = ImGui::GetIO();
+    io.FontDefault = nullptr;
+    io.Fonts->Clear();
+    io.FontDefault = loadEditorFont(*io.Fonts, std::round(editorTheme::bodySize * scale), density, false);
+    loadEditorFont(*io.Fonts, std::round(editorTheme::headingSize * scale), density, true);
+    applyEditorTheme(scale);
+    uiScale_ = scale;
+    pixelDensity_ = density;
 }
 
 void ImGuiLayer::begin() {
+    if (scaleDirty_)
+        refreshScale();
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
@@ -163,7 +231,8 @@ void ImGuiLayer::render(VkCommandBuffer commands, VkImageView target, VkExtent2D
     color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    color.clearValue.color = {{0.064f, 0.072f, 0.088f, 1.0f}};
+    constexpr auto background = editorTheme::canvas;
+    color.clearValue.color = {{background.x, background.y, background.z, background.w}};
     VkRenderingInfo info{};
     info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
     info.renderArea.extent = extent;

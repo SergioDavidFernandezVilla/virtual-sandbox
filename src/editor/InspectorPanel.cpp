@@ -192,6 +192,7 @@ void InspectorPanel::draw(Experiment* experiment, const ContentBrowserPanel& bro
         } else {
             inspectFile(browser.root(), browser.selected());
         }
+        scene.historyShortcuts();
         if (!scene.error.empty())
             ImGui::TextWrapped("%s", scene.error.c_str());
         if (experiment && (!scene.document || scene.selected.empty() || !pass_.empty())) {

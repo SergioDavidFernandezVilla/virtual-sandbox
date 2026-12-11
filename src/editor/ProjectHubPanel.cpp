@@ -2,12 +2,15 @@
 #include "scene/SceneSerializer.hpp"
 #include "core/PathText.hpp"
 #include "editor/AssetOps.hpp"
+#include "editor/ConsolePanel.hpp"
+#include "editor/EditorTheme.hpp"
 #include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL_error.h>
 #include <imgui.h>
 #include <algorithm>
 #include <cstdio>
 #include <mutex>
+#include <utility>
 
 namespace vsb {
 namespace fs = std::filesystem;
@@ -27,7 +30,7 @@ void actionColor() {
 }
 
 struct ProjectHubPanel::FolderDialog {
-    bool create = false;
+    Focus kind = Focus::none;
     std::string initial;
     std::mutex mutex;
     bool done = false;
@@ -50,6 +53,7 @@ struct ProjectHubPanel::FolderDialog {
 void ProjectHubPanel::enter(const ProjectManager& manager, Focus focus) {
     focus_ = focus;
     error_.clear();
+    retry_.reset();
     if (!parent_[0])
         std::snprintf(parent_.data(), parent_.size(), "%s", pathText(fs::current_path()).c_str());
     try {
@@ -71,20 +75,32 @@ void ProjectHubPanel::enter(const ProjectManager& manager, Focus focus) {
         fs::directory_iterator candidate(it->path(), typeError);
         for (; candidate != end && !typeError; candidate.increment(typeError)) {
             const auto& path = candidate->path();
-            if ((path.filename() == "experiment.toml" || isScenePath(path)) && candidate->is_regular_file(typeError))
+            if ((path.filename() == "experiment.toml" ||
+                (path.filename() != "project.vsb.toml" && isScenePath(path))) && candidate->is_regular_file(typeError))
                 standalone_.push_back(path);
         }
     }
     std::ranges::sort(standalone_);
 }
 
-void ProjectHubPanel::browse(SDL_Window* window, bool create) {
+void ProjectHubPanel::showError(std::string message, std::optional<EditorAction> retry) {
+    error_ = std::move(message);
+    retry_ = std::move(retry);
+}
+
+void ProjectHubPanel::browse(SDL_Window* window, Focus kind) {
     auto dialog = std::make_shared<FolderDialog>();
-    dialog->create = create;
-    dialog->initial = create ? parent_.data() : open_.data();
+    dialog->kind = kind;
+    dialog->initial = kind == Focus::open ? open_.data() : parent_.data();
     dialog_ = dialog;
-    SDL_ShowOpenFolderDialog(FolderDialog::complete, new std::shared_ptr<FolderDialog>(std::move(dialog)),
-        window, dialog_->initial.empty() ? nullptr : dialog_->initial.c_str(), false);
+    auto* userdata = new std::shared_ptr<FolderDialog>(std::move(dialog));
+    const auto* initial = dialog_->initial.empty() ? nullptr : dialog_->initial.c_str();
+    if (kind == Focus::scene) {
+        static constexpr SDL_DialogFileFilter filters[] = {{"TOML files (.vsb.toml scenes)", "toml"}};
+        SDL_ShowOpenFileDialog(FolderDialog::complete, userdata, window, filters, 1, initial, false);
+    } else {
+        SDL_ShowOpenFolderDialog(FolderDialog::complete, userdata, window, initial, false);
+    }
 }
 
 void ProjectHubPanel::consumeDialog(std::optional<EditorAction>& action) {
@@ -96,10 +112,16 @@ void ProjectHubPanel::consumeDialog(std::optional<EditorAction>& action) {
         return;
     dialog_.reset();
     if (!dialog->error.empty())
-        error_ = dialog->error;
+        showError(dialog->error);
     if (dialog->path.empty())
         return;
-    if (dialog->create)
+    if (dialog->kind == Focus::scene) {
+        const auto path = pathFromText(dialog->path);
+        if (!isScenePath(path) || path.filename() == "project.vsb.toml")
+            showError("Select a scene file ending in .vsb.toml. Open project manifests by folder.");
+        else
+            action = EditorAction{EditorActionKind::standalone, path};
+    } else if (dialog->kind == Focus::create)
         std::snprintf(parent_.data(), parent_.size(), "%s", dialog->path.c_str());
     else {
         std::snprintf(open_.data(), open_.size(), "%s", dialog->path.c_str());
@@ -111,11 +133,17 @@ void ProjectHubPanel::drawRecent(const ProjectManager& manager, std::optional<Ed
     section("Recent Projects");
     field("Search by name or path", search_.data(), search_.size());
     const ImGuiTextFilter filter(search_.data());
-    const auto height = std::clamp(ImGui::GetContentRegionAvail().y - 45.0f, 110.0f, 420.0f);
+    using editorTheme::units;
+    const auto height = std::clamp(ImGui::GetContentRegionAvail().y - units(45), units(110), units(420));
     bool available = false;
     if (ImGui::BeginChild("recent-projects", {0, height}, ImGuiChildFlags_Borders)) {
-        if (recent_.empty())
+        if (recent_.empty()) {
             ImGui::TextDisabled("Opened projects will appear here.");
+            if (ImGui::SmallButton("Create a project"))
+                focus_ = Focus::create;
+            if (ImGui::SmallButton("Open a project"))
+                focus_ = Focus::open;
+        }
         bool matched = false;
         for (const auto& project : recent_) {
             const auto path = pathText(project.root);
@@ -138,8 +166,11 @@ void ProjectHubPanel::drawRecent(const ProjectManager& manager, std::optional<Ed
             ImGui::Spacing();
             ImGui::PopID();
         }
-        if (!matched && !recent_.empty())
+        if (!matched && !recent_.empty()) {
             ImGui::TextDisabled("No projects match your search.");
+            if (ImGui::SmallButton("Clear search"))
+                search_.fill(0);
+        }
     }
     ImGui::EndChild();
     ImGui::BeginDisabled(!available);
@@ -161,8 +192,9 @@ void ProjectHubPanel::drawRecent(const ProjectManager& manager, std::optional<Ed
 }
 
 void ProjectHubPanel::drawActions(SDL_Window* window, std::optional<EditorAction>& action) {
+    const auto focus = std::exchange(focus_, Focus::none);
     section("Create New Project");
-    if (focus_ == Focus::create)
+    if (focus == Focus::create)
         ImGui::SetKeyboardFocusHere();
     field("Project name", name_.data(), name_.size());
     const float browseWidth = ImGui::CalcTextSize("Browse...").x + 2 * ImGui::GetStyle().FramePadding.x;
@@ -170,7 +202,7 @@ void ProjectHubPanel::drawActions(SDL_Window* window, std::optional<EditorAction
     ImGui::SameLine();
     ImGui::BeginDisabled(dialog_ != nullptr);
     if (ImGui::Button("Browse..."))
-        browse(window, true);
+        browse(window, Focus::create);
     ImGui::EndDisabled();
     ImGui::SetNextItemWidth(-FLT_MIN);
     const auto& choice = projectTemplates[static_cast<std::size_t>(template_)];
@@ -185,7 +217,7 @@ void ProjectHubPanel::drawActions(SDL_Window* window, std::optional<EditorAction
     actionColor();
     if (ImGui::Button("Create & Open")) {
         if (!AssetOps::validName(name_.data()))
-            error_ = "Use a project name that is also a valid folder name.";
+            showError("Use a project name that is also a valid folder name.");
         else
             action = EditorAction{EditorActionKind::createProject,
                 pathFromText(parent_.data()) / pathFromText(name_.data()), name_.data(), choice.type};
@@ -195,51 +227,70 @@ void ProjectHubPanel::drawActions(SDL_Window* window, std::optional<EditorAction
 
     ImGui::Spacing();
     section("Open Existing Project");
-    if (focus_ == Focus::open)
+    if (focus == Focus::open)
         ImGui::SetKeyboardFocusHere();
     field("Paste project folder path", open_.data(), open_.size());
     ImGui::BeginDisabled(dialog_ != nullptr);
     if (ImGui::Button("Open Folder..."))
-        browse(window, false);
+        browse(window, Focus::open);
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(!open_[0] || dialog_ != nullptr);
     if (ImGui::Button("Open Path"))
         action = EditorAction{EditorActionKind::openProject, pathFromText(open_.data())};
     ImGui::EndDisabled();
-    focus_ = Focus::none;
 
     ImGui::Spacing();
     section("Quick Open Standalone");
+    ImGui::BeginDisabled(dialog_ != nullptr);
+    if (ImGui::Button("Open Scene..."))
+        browse(window, Focus::scene);
+    ImGui::EndDisabled();
     if (standalone_.empty())
         ImGui::TextDisabled("No bundled experiments found.");
     for (const auto& experiment : standalone_) {
-        const auto label = pathText(experiment.parent_path().filename());
-        if (ImGui::Selectable(label.c_str()))
+        const auto label = pathText(experiment.parent_path().filename()) + " / " + pathText(experiment.filename());
+        ImGui::PushID(pathText(experiment).c_str());
+        if (ImGui::Selectable(label.c_str(), false, dialog_ ? ImGuiSelectableFlags_Disabled : 0))
             action = EditorAction{EditorActionKind::standalone, experiment};
+        ImGui::PopID();
     }
 }
 
-void ProjectHubPanel::draw(SDL_Window* window, const ProjectManager& manager, std::optional<EditorAction>& action) {
+void ProjectHubPanel::draw(SDL_Window* window, const ProjectManager& manager, const TcpStatus* listener, bool mcp,
+                           std::optional<EditorAction>& action) {
     consumeDialog(action);
     const auto* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->Pos);
     ImGui::SetNextWindowSize(viewport->Size);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{24, 20});
+    using editorTheme::units;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{units(22), units(18)});
     constexpr auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
         ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoMove;
     if (ImGui::Begin("Project Hub", nullptr, flags)) {
-        ImGui::SetWindowFontScale(1.65f);
+        ImGui::PushFont(editorTheme::headingFont());
         ImGui::TextUnformatted("Project Hub");
-        ImGui::SetWindowFontScale(1);
+        ImGui::PopFont();
         ImGui::TextDisabled("virtualSandbox 0.6");
+        ImGui::SameLine();
+        const auto mcpLabel = mcpStatusText(listener, mcp) + "###mcp-status";
+        if (editorTheme::statusButton(mcpLabel.c_str(), mcpStatusColor(listener, mcp)))
+            showMcp_ = !showMcp_;
+        if (showMcp_)
+            drawMcpDetails(listener, mcp);
         ImGui::Separator();
         if (!error_.empty()) {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{1.0f, 0.65f, 0.56f, 1});
+            ImGui::PushStyleColor(ImGuiCol_Text, editorTheme::error);
             ImGui::TextWrapped("%s", error_.c_str());
             ImGui::PopStyleColor();
+            if (retry_ && ImGui::SmallButton("Retry"))
+                action = *retry_;
+            if (retry_)
+                ImGui::SameLine();
+            if (ImGui::SmallButton("Copy error"))
+                ImGui::SetClipboardText(error_.c_str());
         }
-        if (ImGui::GetContentRegionAvail().x >= 690.0f && ImGui::BeginTable("hub-columns", 2,
+        if (ImGui::GetContentRegionAvail().x >= units(690) && ImGui::BeginTable("hub-columns", 2,
                 ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerV)) {
             ImGui::TableSetupColumn("Recent", ImGuiTableColumnFlags_WidthStretch, 1);
             ImGui::TableSetupColumn("Actions", ImGuiTableColumnFlags_WidthStretch, 1.15f);

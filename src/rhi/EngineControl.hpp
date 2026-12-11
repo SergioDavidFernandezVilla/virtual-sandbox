@@ -4,6 +4,7 @@
 
 namespace vsb {
 class FrameRenderer;
+class EditorApp;
 class SandboxRuntime;
 class ControlQueue;
 struct VulkanContext;
@@ -12,8 +13,10 @@ struct ControlCommand;
 class EngineControl {
 public:
     EngineControl(const VulkanContext& gpu, SandboxRuntime& runtime, FrameRenderer& renderer,
-                  Report& report, const ControlQueue* control, const std::optional<Project>& project)
-        : gpu_(gpu), runtime_(runtime), renderer_(renderer), report_(report), control_(control), project_(project) {}
+                  Report& report, const ControlQueue* control, const std::optional<Project>& project,
+                  const EditorApp* interactiveEditor)
+        : gpu_(gpu), runtime_(runtime), renderer_(renderer), report_(report), control_(control), project_(project),
+          interactiveEditor_(interactiveEditor) {}
     void process(ControlCommand& command);
 
 private:
@@ -33,5 +36,6 @@ private:
     Report& report_;
     const ControlQueue* control_;
     const std::optional<Project>& project_;
+    const EditorApp* interactiveEditor_;
 };
 }

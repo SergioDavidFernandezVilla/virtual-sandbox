@@ -1,5 +1,6 @@
 #include "rhi/Engine.hpp"
 #include "control/ControlQueue.hpp"
+#include "control/TcpBridge.hpp"
 #include "core/PathText.hpp"
 #include "core/Report.hpp"
 #include "editor/EditorApp.hpp"
@@ -44,7 +45,7 @@ SDL_Window* openWindow(VkExtent2D extent, DeletionQueue& cleanup) {
 }
 }
 
-void Engine::run(ControlQueue* control, const TcpControlServer* listener) {
+void Engine::run(ControlQueue* control, const TcpControlServer* listener, const TcpStatus* listenerStartupError) {
     std::optional<Manifest> manifest;
     std::unique_ptr<SceneDocument> scene;
     VkExtent2D extent{options_.width, options_.height};
@@ -72,19 +73,20 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener) {
         clearImage = std::make_unique<DrawImage>(gpu, extent);
     std::unique_ptr<ImGuiLayer> overlay;
     std::optional<EditorApp> editor;
+    const bool protectUnsaved = window && options_.frames == 0;
     if (window) {
         overlay = std::make_unique<ImGuiLayer>(window, gpu);
         sandbox.beforeReplace([&] { overlay->releaseViewport(); });
-        editor.emplace(window, options_.configDir, project_, report_);
-        editor->start(sandbox, options_.experiment);
+        editor.emplace(window, options_.configDir, project_, report_, protectUnsaved);
+        editor->start(sandbox, options_.experiment, options_.project);
     }
     std::unique_ptr<Readback> readback;
     if (!control && !options_.output.empty())
         readback = std::make_unique<Readback>(gpu.allocator, extent);
 
     std::unique_ptr<Swapchain> chain;
-    FrameRenderer renderer(gpu, report_, window != nullptr, control != nullptr, listener);
-    EngineControl handler(gpu, sandbox, renderer, report_, control, project_);
+    FrameRenderer renderer(gpu, report_, window != nullptr, control != nullptr, listener, listenerStartupError);
+    EngineControl handler(gpu, sandbox, renderer, report_, control, project_, protectUnsaved ? &*editor : nullptr);
     // Wait before any resources are destroyed, including an exceptional exit.
     DeletionQueue drain;
     drain.push([&gpu] { vkDeviceWaitIdle(gpu.device); });
@@ -104,41 +106,46 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener) {
         if (control) {
             if (auto command = control->take(false))
                 handler.process(*command);
-            if (control->stopped())
-                break;
+            if (control->stopped()) {
+                if (!window || !listener)
+                    break;
+                const auto status = listener->status();
+                if (status.error.empty())
+                    break;
+                report_.logs.push(LogLevel::error, "MCP " + status.endpoint + ": " + status.error);
+                control = nullptr;
+            }
         }
         if (window) {
             SDL_Event event;
             bool closing = false;
+            bool focusLost = false;
             while (SDL_PollEvent(&event)) {
                 overlay->process(event);
                 closing |= event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+                focusLost |= event.type == SDL_EVENT_WINDOW_FOCUS_LOST;
                 rebuild |= sizeChanged(event);
             }
             if (closing)
-                break;
+                editor->requestClose();
             editor->update(sandbox);
             if (editor->exiting())
                 break;
+            if (focusLost)
+                editor->suspendViewport(sandbox);
             if (auto requested = editor->takeCapture(); !requested.empty())
                 capture = std::move(requested);
-            const auto size = std::exchange(editor->viewport().resize, {});
-            if (sandbox.active() && size) {
-                VkPhysicalDeviceProperties properties{};
-                vkGetPhysicalDeviceProperties(gpu.physical, &properties);
-                const auto limit = properties.limits.maxImageDimension2D;
-                sandbox.resize({std::clamp((*size)[0], 64u, limit), std::clamp((*size)[1], 64u, limit)});
-            } else if (!sandbox.path().empty()) {
-                sandbox.reload(false);
-            }
             if (!sandbox.active())
                 capture.clear();
             const auto swapExtent = windowExtent(window);
             if (!swapExtent.width || !swapExtent.height) {
+                editor->suspendViewport(sandbox);
                 rebuild = true;
                 SDL_Delay(16);
                 continue;
             }
+            if (!sandbox.path().empty())
+                sandbox.reload(false);
             if (rebuild) {
                 VK_CHECK(vkDeviceWaitIdle(gpu.device));
                 chain.reset();
@@ -178,6 +185,13 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener) {
                     report_.logs.push(LogLevel::error, error.what());
                 }
                 capture.clear();
+            }
+            auto& viewport = editor->viewport();
+            if (const auto size = std::exchange(viewport.resize, {}); size && windowExtent(window).width) {
+                VkPhysicalDeviceProperties properties{};
+                vkGetPhysicalDeviceProperties(gpu.physical, &properties);
+                const auto limit = properties.limits.maxImageDimension2D;
+                viewport.resizeFailed = !sandbox.resize({std::min((*size)[0], limit), std::min((*size)[1], limit)});
             }
         } else {
             renderer.draw(sandbox, clearImage.get(), delta, save ? readback.get() : nullptr);

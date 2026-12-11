@@ -1,4 +1,5 @@
 #include "editor/ContentBrowserPanel.hpp"
+#include "editor/EditorTheme.hpp"
 #include "scene/SceneSerializer.hpp"
 #include "core/PathText.hpp"
 #include <imgui.h>
@@ -10,6 +11,14 @@ namespace vsb {
 namespace fs = std::filesystem;
 namespace {
 constexpr const char* fileTypes[] = {"Experiment", "Compute Shader", "Vertex Shader", "Fragment Shader", "TOML Manifest"};
+
+void sameLineIfFits(const char* label) {
+    const auto& style = ImGui::GetStyle();
+    const float end = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    const float next = ImGui::GetItemRectMax().x + style.ItemSpacing.x + ImGui::CalcTextSize(label).x + 2 * style.FramePadding.x;
+    if (next <= end)
+        ImGui::SameLine();
+}
 
 const char* badge(const fs::path& path, bool directory) {
     if (directory)
@@ -136,16 +145,23 @@ void ContentBrowserPanel::beginOperation(Operation operation, const fs::path& ta
     target_ = target;
     fileType_ = type;
     name_.fill(0);
+    pipeline_.fill(0);
     if (operation == Operation::rename)
         std::snprintf(name_.data(), name_.size(), "%s", pathText(target.filename()).c_str());
     openModal_ = true;
     error_.clear();
 }
 
+void ContentBrowserPanel::newScene() {
+    beginOperation(Operation::scene, folder_);
+}
+
 void ContentBrowserPanel::contextMenu(const fs::path& target, bool directory) {
     const auto parent = directory ? target : target.parent_path();
     if (ImGui::MenuItem("New Folder"))
         beginOperation(Operation::folder, parent);
+    if (ImGui::MenuItem("New Scene..."))
+        beginOperation(Operation::scene, parent);
     if (ImGui::MenuItem("New Experiment"))
         beginOperation(Operation::file, parent, FileTemplate::Experiment);
     if (ImGui::MenuItem("New Compute Shader"))
@@ -164,6 +180,7 @@ void ContentBrowserPanel::contextMenu(const fs::path& target, bool directory) {
 void ContentBrowserPanel::list(std::optional<EditorAction>& action) {
     const auto current = folder_;
     const ImGuiTextFilter filter(filter_.data());
+    const auto typeColumn = ImGui::CalcTextSize("[SHADER]").x + 2 * ImGui::GetStyle().ItemInnerSpacing.x;
     auto valid = false;
     for (const auto& entry : entries(current)) {
         const auto filename = pathText(entry.relative.filename());
@@ -171,8 +188,16 @@ void ContentBrowserPanel::list(std::optional<EditorAction>& action) {
             continue;
         valid |= selected_ == entry.relative;
         ImGui::PushID(filename.c_str());
-        const auto label = std::string(badge(entry.relative, entry.directory)) + "  " + filename;
-        if (ImGui::Selectable(label.c_str(), selected_ == entry.relative, ImGuiSelectableFlags_AllowDoubleClick)) {
+        const auto* type = badge(entry.relative, entry.directory);
+        const auto label = std::string(type) + "  " + filename;
+        const auto origin = ImGui::GetCursorScreenPos();
+        ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0, 0, 0, 0));
+        const bool pressed = ImGui::Selectable(label.c_str(), selected_ == entry.relative, ImGuiSelectableFlags_AllowDoubleClick);
+        ImGui::PopStyleColor();
+        auto* draw = ImGui::GetWindowDrawList();
+        draw->AddText(origin, ImGui::GetColorU32(ImGuiCol_TextDisabled), type);
+        draw->AddText({origin.x + typeColumn, origin.y}, ImGui::GetColorU32(ImGuiCol_Text), filename.c_str());
+        if (pressed) {
             selected_ = entry.relative;
             valid = true;
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
@@ -192,11 +217,14 @@ void ContentBrowserPanel::list(std::optional<EditorAction>& action) {
         contextMenu(current, true);
         ImGui::EndPopup();
     }
-    if (valid && ImGui::IsWindowFocused() && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F2, false))
+    if (valid && ImGui::IsWindowFocused() && !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
+        !ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) &&
+        ImGui::Shortcut(ImGuiKey_F2))
         beginOperation(Operation::rename, selected_);
 }
 
-void ContentBrowserPanel::modal() {
+void ContentBrowserPanel::modal(std::optional<EditorAction>& action) {
     if (openModal_) {
         ImGui::OpenPopup("Asset operation");
         openModal_ = false;
@@ -213,6 +241,11 @@ void ContentBrowserPanel::modal() {
                 fileType_ = static_cast<FileTemplate>(type);
         }
         ImGui::InputText("Name", name_.data(), name_.size());
+        if (operation_ == Operation::scene) {
+            ImGui::TextWrapped("Destination: %s", target_.empty() ? "." : pathText(target_).c_str());
+            ImGui::InputTextWithHint("Pipeline", "Project-relative .toml (optional)", pipeline_.data(), pipeline_.size());
+            ImGui::TextDisabled("Leave empty to include an ECS pipeline and cube mesh.");
+        }
     }
     if (!error_.empty())
         ImGui::TextWrapped("%s", error_.c_str());
@@ -221,11 +254,14 @@ void ContentBrowserPanel::modal() {
         switch (operation_) {
         case Operation::folder: result = AssetOps::create_folder(root_, target_, name_.data()); break;
         case Operation::file: result = AssetOps::create_file_from_template(root_, target_, name_.data(), fileType_); break;
+        case Operation::scene: result = AssetOps::create_scene(root_, target_, name_.data(), pathFromText(pipeline_.data())); break;
         case Operation::rename: result = AssetOps::rename_entry(root_, target_, name_.data()); break;
         case Operation::remove: result = AssetOps::delete_entry(root_, target_); break;
         case Operation::none: break;
         }
         if (result) {
+            if (operation_ == Operation::scene)
+                action = EditorAction{EditorActionKind::loadExperiment, result.path};
             selected_ = removing ? fs::path{} : result.path.lexically_relative(root_);
             std::error_code status;
             if (!AssetOps::resolve(root_, folder_) || !fs::is_directory(root_ / folder_, status))
@@ -247,31 +283,32 @@ void ContentBrowserPanel::modal() {
 void ContentBrowserPanel::draw(const std::string& rootName, bool& visible, std::optional<EditorAction>& action) {
     if (!visible)
         return;
-    if (ImGui::Begin("Content Browser", &visible)) {
+    if (ImGui::Begin("Content Browser", &visible, ImGuiWindowFlags_NoFocusOnAppearing)) {
         breadcrumbs(rootName);
         ImGui::BeginDisabled(folder_.empty());
         if (ImGui::Button("Up"))
             navigate(folder_.parent_path());
         ImGui::EndDisabled();
-        ImGui::SameLine();
+        sameLineIfFits("+ Folder");
         if (ImGui::Button("+ Folder"))
             beginOperation(Operation::folder, folder_);
-        ImGui::SameLine();
+        sameLineIfFits("+ File");
         if (ImGui::Button("+ File"))
             beginOperation(Operation::file, folder_);
-        ImGui::SameLine();
+        sameLineIfFits("Refresh");
         if (ImGui::Button("Refresh")) {
             error_.clear();
             refresh();
         }
-        if (ImGui::GetContentRegionAvail().x > 400.0f)
+        if (ImGui::GetContentRegionAvail().x > editorTheme::units(400))
             ImGui::SameLine();
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::InputTextWithHint("##filter", "Filter names", filter_.data(), filter_.size());
         if (!error_.empty() && !ImGui::IsPopupOpen("Asset operation"))
             ImGui::TextWrapped("%s", error_.c_str());
-        if (ImGui::GetContentRegionAvail().x >= 320.0f) {
-            const auto width = std::clamp(ImGui::GetContentRegionAvail().x * 0.27f, 102.0f, 250.0f);
+        if (ImGui::GetContentRegionAvail().x >= editorTheme::units(320)) {
+            const auto width = std::clamp(ImGui::GetContentRegionAvail().x * 0.27f,
+                                          editorTheme::units(102), editorTheme::units(250));
             if (ImGui::BeginChild("Folders", {width, 0}, ImGuiChildFlags_Borders))
                 directoryTree({}, rootName);
             ImGui::EndChild();
@@ -280,7 +317,7 @@ void ContentBrowserPanel::draw(const std::string& rootName, bool& visible, std::
         if (ImGui::BeginChild("Entries", {0, 0}, ImGuiChildFlags_Borders))
             list(action);
         ImGui::EndChild();
-        modal();
+        modal(action);
     }
     ImGui::End();
 }

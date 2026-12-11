@@ -80,27 +80,34 @@ Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExt
 
 }
 
-void Experiment::record(std::size_t slot, VkCommandBuffer commands, float delta, bool headless) {
-    if (simulationFrame_ == 0) {
+void Experiment::record(std::size_t slot, VkCommandBuffer commands, float delta, bool headless, bool advance) {
+    const bool initialize = !rendered_ || explicitReset_;
+    if (initialize) {
         resources_.reset(commands, explicitReset_);
         explicitReset_ = false;
     }
     if (scene_)
         scene_->prepareFrame();
     profiler.begin(slot, commands);
-    const auto time = headless ? static_cast<float>(simulationFrame_) * delta : time_;
+    if (initialize || advance) {
+        recordedFrame_ = static_cast<std::uint32_t>(simulationFrame_);
+        recordedTime_ = headless ? static_cast<float>(simulationFrame_) * delta : time_;
+    }
     for (std::size_t i = 0; i < passes.size(); ++i) {
         const auto& pass = passes[i];
-        if (pass->once && simulationFrame_ != 0)
+        // Initialize new resources once. Subsequent paused redraws read the existing simulation state.
+        if (!initialize && (pass->once || (!advance && pass->writesSimulationState())))
             continue;
         profiler.beginPass(slot, commands, i);
-        pass->record(commands, camera, time, delta, static_cast<std::uint32_t>(simulationFrame_));
+        pass->record(commands, camera, recordedTime_, advance ? delta : 0.0f, recordedFrame_);
         profiler.endPass(slot, commands);
     }
     rendered_ = true;
     recordedCamera_ = camera.state();
-    ++simulationFrame_;
-    time_ += delta;
+    if (advance) {
+        ++simulationFrame_;
+        time_ += delta;
+    }
 }
 
 void Experiment::prepareSample(VkCommandBuffer commands) {

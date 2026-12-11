@@ -9,6 +9,10 @@ ExperimentPass::ExperimentPass(const VulkanContext& gpu, VkDescriptorPool pool, 
     VkExtent2D scene, const GpuMesh* mesh, const SceneGpu* sceneGpu)
     : name(spec.name), layout(std::move(reflected)), once(spec.once), gpu_(gpu), extent_(scene),
       uses_(bindResources(manifest, spec, layout, resources)), graphics_(spec.graphics), mesh_(mesh), scene_(sceneGpu) {
+    writesSimulationState_ = std::ranges::any_of(spec.outputs, [&](const auto& output) {
+        const auto image = resources.images.find(output);
+        return resources.buffers.contains(output) || (image != resources.images.end() && image->second.pingPong);
+    });
     for (const auto& output : spec.outputs) {
         const auto image = resources.images.find(output);
         if (image != resources.images.end()) {

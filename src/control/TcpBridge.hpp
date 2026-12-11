@@ -9,6 +9,7 @@ struct TcpStatus {
     std::string endpoint;
     std::size_t clients = 0;
     std::string lastTool;
+    std::string error;
 };
 
 class TcpControlServer {

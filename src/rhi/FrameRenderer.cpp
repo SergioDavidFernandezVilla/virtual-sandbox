@@ -15,8 +15,8 @@ bool needsRebuild(VkResult result) {
 }
 
 FrameRenderer::FrameRenderer(const VulkanContext& gpu, Report& report, bool window, bool mcp,
-                             const TcpControlServer* listener)
-    : report_(report), mcp_(mcp), listener_(listener) {
+                             const TcpControlServer* listener, const TcpStatus* listenerStartupError)
+    : report_(report), mcp_(mcp), listener_(listener), listenerStartupError_(listenerStartupError) {
     for (auto& frame : frames_)
         frame = std::make_unique<Frame>(gpu, window);
 }
@@ -51,14 +51,16 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
         present->overlay.begin();
         const auto status = listener_ ? std::optional(listener_->status()) : std::nullopt;
         const auto texture = experiment ? present->overlay.viewportTexture(experiment->draw.view()) : 0;
-        present->editor.draw(sandbox, status ? &*status : nullptr, mcp_, texture, delta);
+        present->editor.draw(sandbox, status ? &*status : listenerStartupError_, mcp_, texture, delta);
         viewport = &present->editor.viewport();
     }
 
     const auto commands = frame.begin();
-    const bool advance = experiment && (!viewport || viewport->playing || viewport->step || experiment->needsFrame());
-    if (advance) {
-        experiment->record(slot, commands, viewport && viewport->step ? 1.0f / 60.0f : delta, report_.headless);
+    const bool advance = !viewport || viewport->playing || viewport->step;
+    const bool renderExperiment = experiment && (advance || experiment->needsFrame());
+    if (renderExperiment) {
+        experiment->record(slot, commands, viewport && viewport->step ? 1.0f / 60.0f : delta,
+                           report_.headless, advance);
         if (viewport)
             viewport->step = false;
     } else if (clearImage) {
@@ -92,7 +94,7 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
     // Experiment descriptors and mapped UBOs are updated in place between frames.
     if (!present || experiment || readback)
         frame.wait();
-    if (advance)
+    if (renderExperiment)
         experiment->profiler.collect(slot, report_);
     ++report_.frames;
     report_.totalFrameMs += std::chrono::duration<double, std::milli>(Clock::now() - start).count();

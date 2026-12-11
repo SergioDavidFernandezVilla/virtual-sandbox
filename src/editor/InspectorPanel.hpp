@@ -15,9 +15,11 @@ public:
 
 private:
     void inspectEntity(SceneEditor& editor);
+    void meshInspector(SceneEditor& editor, SceneEntity& entity);
     HierarchyPanel hierarchy_;
     void inspectFile(const std::filesystem::path& root, const std::filesystem::path& selection);
     std::string pass_, error_;
+    std::string meshDraft_;
     std::filesystem::path previewPath_;
     std::filesystem::file_time_type previewTime_{};
     std::vector<char> preview_;

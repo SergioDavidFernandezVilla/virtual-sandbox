@@ -4,68 +4,74 @@
 #include <imgui.h>
 #include <ImGuizmo.h>
 #include <glm/gtc/type_ptr.hpp>
-#include <algorithm>
 
 namespace vsb {
 void ViewportPanel::resetSceneInput() {
-    std::ranges::fill(dragging_, false);
-    picking_ = false;
-    orbiting_ = false;
+    clearGesture();
     hadGizmoPreview_ = false;
     gizmoEntity_.clear();
     ImGuizmo::Enable(false);
 }
 
-void ViewportPanel::sceneToolbar(SceneEditor& editor) {
+void ViewportPanel::sceneToolbar(SceneEditor& editor, bool compact) {
     constexpr const char* labels[] = {"Select (Q)", "Move (W)", "Rotate (E)", "Scale (R)"};
-    ImGui::SetNextItemWidth(115);
+    ImGui::SetNextItemWidth(ImGui::CalcTextSize("Rotate (E)").x + ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().FramePadding.x);
     if (ImGui::BeginCombo("##gizmo-operation", labels[gizmoMode_])) {
         for (int mode = 0; mode < 4; ++mode)
             if (ImGui::Selectable(labels[mode], mode == gizmoMode_))
                 gizmoMode_ = mode;
         ImGui::EndCombo();
     }
-    ImGui::SameLine();
+    if (!compact)
+        ImGui::SameLine();
     if (ImGui::Button(local_ ? "Local" : "World"))
         local_ = !local_;
     ImGui::SetItemTooltip("Toggle transform space");
-    ImGui::SameLine();
+    if (!compact)
+        ImGui::SameLine();
     auto& bus = editor.document->commands;
     ImGui::BeginDisabled(!bus.can_undo());
     if (ImGui::Button("Undo"))
         editor.edit([](CommandBus& commands) { commands.undo(); });
     ImGui::EndDisabled();
-    ImGui::SameLine();
+    if (bus.can_undo())
+        ImGui::SetItemTooltip("Undo %s (Ctrl+Z)", bus.undoLabel().data());
+    if (!compact)
+        ImGui::SameLine();
     ImGui::BeginDisabled(!bus.can_redo());
     if (ImGui::Button("Redo"))
         editor.edit([](CommandBus& commands) { commands.redo(); });
     ImGui::EndDisabled();
+    if (bus.can_redo())
+        ImGui::SetItemTooltip("Redo %s (Ctrl+Y)", bus.redoLabel().data());
 }
 
 void ViewportPanel::sceneShortcuts(SceneEditor& editor) {
     const auto& io = ImGui::GetIO();
-    if (!ImGui::IsWindowFocused() || io.WantTextInput || ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
+    if (!ImGui::IsWindowFocused() || io.WantTextInput || ImGui::IsAnyItemActive() ||
+        io.AppFocusLost || ImGui::IsMouseClicked(ImGuiMouseButton_Left) ||
+        ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
         ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
         return;
-    const auto pressed = [](ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
-    if (io.KeyCtrl) {
-        if (pressed(ImGuiKey_S))
-            editor.edit([&](CommandBus&) { save_scene(*editor.document, editor.document->path); });
-        else if (pressed(ImGuiKey_Y) || (io.KeyShift && pressed(ImGuiKey_Z)))
-            editor.edit([](CommandBus& commands) { commands.redo(); });
-        else if (pressed(ImGuiKey_Z))
-            editor.edit([](CommandBus& commands) { commands.undo(); });
-    } else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-        constexpr ImGuiKey keys[] = {ImGuiKey_Q, ImGuiKey_W, ImGuiKey_E, ImGuiKey_R};
-        for (int mode = 0; mode < 4; ++mode)
-            if (pressed(keys[mode]))
-                gizmoMode_ = mode;
-        if (pressed(ImGuiKey_Delete) && editor.document->scene.contains(editor.selected))
-            editor.edit([&](CommandBus& commands) { commands.execute(DeleteEntity{editor.selected}); });
-    }
+    if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        return;
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S))
+        editor.edit([&](CommandBus&) { save_scene(*editor.document, editor.document->path); });
+    const bool redo = ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y);
+    const bool alternateRedo = ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z);
+    if (redo || alternateRedo)
+        editor.edit([](CommandBus& commands) { commands.redo(); });
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z))
+        editor.edit([](CommandBus& commands) { commands.undo(); });
+    constexpr ImGuiKey keys[] = {ImGuiKey_Q, ImGuiKey_W, ImGuiKey_E, ImGuiKey_R};
+    for (int mode = 0; mode < 4; ++mode)
+        if (ImGui::Shortcut(keys[mode]))
+            gizmoMode_ = mode;
+    if (ImGui::Shortcut(ImGuiKey_Delete) && editor.document->scene.contains(editor.selected))
+        editor.edit([&](CommandBus& commands) { commands.execute(DeleteEntity{editor.selected}); });
 }
 
-bool ViewportPanel::gizmo(SceneEditor& editor, Experiment& experiment, ImGuiViewportRect rect) {
+bool ViewportPanel::gizmo(SceneEditor& editor, Experiment& experiment, ImGuiViewportRect rect, bool canStart) {
     auto& doc = *editor.document;
     const auto source = PreviewSource::gizmo;
     if (!gizmoMode_ || !doc.scene.contains(editor.selected)) {
@@ -78,7 +84,7 @@ bool ViewportPanel::gizmo(SceneEditor& editor, Experiment& experiment, ImGuiView
     if (gizmoEntity_ != editor.selected || (hadGizmoPreview_ && !doc.commands.previewing(source)))
         ImGuizmo::Enable(false);
     gizmoEntity_ = editor.selected;
-    ImGuizmo::Enable(true);
+    ImGuizmo::Enable(canStart || ImGuizmo::IsUsingAny() || !ImGui::IsMouseClicked(ImGuiMouseButton_Left));
     doc.scene.update_world_transforms();
     const auto entity = doc.scene.entity(editor.selected);
     auto matrix = doc.scene.world(editor.selected).world_matrix;

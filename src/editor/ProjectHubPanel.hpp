@@ -6,16 +6,18 @@
 struct SDL_Window;
 
 namespace vsb {
+struct TcpStatus;
 class ProjectHubPanel {
 public:
-    enum class Focus { none, create, open };
+    enum class Focus { none, create, open, scene };
     void enter(const ProjectManager& manager, Focus focus);
-    void draw(SDL_Window* window, const ProjectManager& manager, std::optional<EditorAction>& action);
-    void showError(std::string message) { error_ = std::move(message); }
+    void draw(SDL_Window* window, const ProjectManager& manager, const TcpStatus* listener, bool mcp,
+              std::optional<EditorAction>& action);
+    void showError(std::string message, std::optional<EditorAction> retry = {});
 
 private:
     struct FolderDialog;
-    void browse(SDL_Window* window, bool create);
+    void browse(SDL_Window* window, Focus kind);
     void consumeDialog(std::optional<EditorAction>& action);
     void drawRecent(const ProjectManager& manager, std::optional<EditorAction>& action);
     void drawActions(SDL_Window* window, std::optional<EditorAction>& action);
@@ -29,5 +31,7 @@ private:
     int template_ = 0;
     Focus focus_ = Focus::none;
     std::string error_;
+    std::optional<EditorAction> retry_;
+    bool showMcp_ = false;
 };
 }
