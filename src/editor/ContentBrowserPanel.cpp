@@ -55,19 +55,26 @@ void ContentBrowserPanel::navigate(const fs::path& relative) {
 }
 
 void ContentBrowserPanel::breadcrumbs(const std::string& rootName) {
-    if (ImGui::SmallButton(rootName.c_str()))
-        navigate(scope_);
-    const auto current = folder_;
-    fs::path breadcrumb;
-    for (const auto& part : current) {
-        breadcrumb /= part;
-        if (breadcrumb == scope_) continue;
+    const auto chain = crumbs(scope_,folder_);
+    editorTheme::Typeface mono(editorTheme::Font::mono);
+    if (ImGui::SmallButton(rootName.c_str())) navigate(scope_);
+    for (const auto& breadcrumb : chain) {
+        const auto name = pathText(breadcrumb.filename());
         ImGui::PushID(pathText(breadcrumb).c_str());
         ImGui::SameLine();
+        if (ImGui::GetContentRegionAvail().x < ImGui::CalcTextSize(name.c_str()).x+editorTheme::units(420)) {
+            if (ImGui::SmallButton("...")) ImGui::OpenPopup("Path");
+            if (ImGui::BeginPopup("Path")) {
+                for (const auto& part : chain)
+                    if (ImGui::MenuItem(pathText(part).c_str())) navigate(part);
+                ImGui::EndPopup();
+            }
+            ImGui::PopID();
+            break;
+        }
         ImGui::TextDisabled(">");
         ImGui::SameLine();
-        if (ImGui::SmallButton(pathText(part).c_str()))
-            navigate(breadcrumb);
+        if (ImGui::SmallButton(name.c_str())) navigate(breadcrumb);
         ImGui::PopID();
     }
 }

@@ -4,6 +4,7 @@
 #include "editor/AssetIndex.hpp"
 #include "core/PathText.hpp"
 #include <imgui.h>
+#include "editor/EditorTheme.hpp"
 #include <misc/cpp/imgui_stdlib.h>
 #include <glm/gtc/type_ptr.hpp>
 
@@ -13,6 +14,7 @@ using widgets::field;
 
 template<class Edit>
 void previewItem(SceneEditor& editor, bool changed, const Edit& value) {
+    widgets::outline();
     const bool commit = ImGui::IsItemDeactivatedAfterEdit() || (changed && !ImGui::IsItemActive());
     if (changed)
         editor.edit([&](CommandBus& bus) { bus.preview(PreviewSource::inspector, value); });
@@ -39,6 +41,7 @@ void materialField(SceneEditor& editor, SceneEntity& entity, const char* label,
     ImGui::BeginDisabled(!enabled);
     ImGui::SetNextItemWidth(-FLT_MIN);
     auto value = override.value_or(fallback);
+    editorTheme::Typeface mono(editorTheme::Font::mono);
     const bool changed = draw(value);
     if (changed) override = value;
     MeshEdit edit;
@@ -49,7 +52,7 @@ void materialField(SceneEditor& editor, SceneEntity& entity, const char* label,
 }
 
 void materialInspector(SceneEditor& editor, SceneEntity& entity) {
-    if (!ImGui::CollapsingHeader("PBR Material", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (!widgets::card("PBR Material")) {
         if (ImGui::IsItemToggledOpen())
             editor.edit([](CommandBus& bus) { bus.finishPreview(PreviewSource::inspector); });
         return;
@@ -72,7 +75,7 @@ void materialInspector(SceneEditor& editor, SceneEntity& entity) {
 template<class Remove>
 bool component(SceneEditor& editor, const char* title, Remove remove) {
     bool keep = true;
-    const bool open = ImGui::CollapsingHeader(title,&keep,ImGuiTreeNodeFlags_DefaultOpen);
+    const bool open = widgets::card(title,&keep);
     if (!keep || (!open && ImGui::IsItemToggledOpen()))
         editor.edit([](CommandBus& bus) { bus.finishPreview(PreviewSource::inspector); });
     if (!keep) editor.edit(remove);
@@ -119,6 +122,7 @@ void InspectorPanel::meshInspector(SceneEditor& editor, SceneEntity& entity) {
         if (!grid.open) return;
         auto color = mesh->base_color;
         field("Base Color");
+        editorTheme::Typeface mono(editorTheme::Font::mono);
         const bool changed = ImGui::ColorEdit4("##base-color", glm::value_ptr(color), ImGuiColorEditFlags_Float |
             (ImGui::CalcItemWidth() < ImGui::GetFontSize() * 12 ? ImGuiColorEditFlags_NoInputs : 0));
         previewItem(editor, changed, SetMesh{entity.identity.id, MeshEdit{{}, color, {}}});
@@ -143,6 +147,7 @@ void lightInspector(SceneEditor& editor, SceneEntity& entity) {
         });
     }
     field("Color");
+    editorTheme::Typeface mono(editorTheme::Font::mono);
     const bool color = ImGui::ColorEdit3("##light-color", glm::value_ptr(light.color), ImGuiColorEditFlags_Float |
         (ImGui::CalcItemWidth() < ImGui::GetFontSize() * 12 ? ImGuiColorEditFlags_NoInputs : 0));
     previewItem(editor, color, SetLight{entity.identity.id, LightEdit{{}, light.color, {}, {}}});
@@ -192,6 +197,7 @@ void InspectorPanel::inspectEntity(SceneEditor& editor) {
     ImGui::SetItemTooltip("%s", id.c_str());
     if (widgets::Properties grid("metadata"); grid.open) {
         field("Name");
+        editorTheme::Typeface bold(editorTheme::Font::strong);
         if (ImGui::InputText("##name", &entity.identity.name, ImGuiInputTextFlags_EnterReturnsTrue) &&
             !entity.identity.name.empty())
             editor.edit([&](CommandBus& bus) { bus.execute(SetMetadata{id, entity.identity.name}); });
@@ -216,7 +222,7 @@ void InspectorPanel::inspectEntity(SceneEditor& editor) {
         meshDraft_.clear();
         ImGui::OpenPopup("Mesh");
     }
-    if (ImGui::CollapsingHeader("Transform",ImGuiTreeNodeFlags_DefaultOpen))
+    if (widgets::card("Transform"))
         widgets::transform(editor,entity);
     else if (ImGui::IsItemToggledOpen())
         editor.edit([](CommandBus& bus) { bus.finishPreview(PreviewSource::inspector); });

@@ -58,6 +58,12 @@ void drawIcon(Icon icon, ImVec2 center, ImU32 color) {
         d->AddCircleFilled(p(2,-2),1.5f*unit,color); break;
     case Icon::camera: rect(-7,-4,2,4); line(2,-1,7,-4); line(7,-4,7,4); line(7,4,2,1); break;
     case Icon::folder: rect(-7,-3,7,5); line(-6,-5,-1,-5); break;
+    case Icon::eye:
+    case Icon::hidden:
+        d->AddEllipse(center,{7*unit,4*unit},color,0,24,stroke);
+        circle(1.5f);
+        if (icon==Icon::hidden) line(-6,-6,6,6);
+        break;
     case Icon::node: circle(5); break;
     }
 }
@@ -67,8 +73,8 @@ bool iconButton(Icon icon, const char* tooltip, bool active) {
     const auto pos = ImGui::GetCursorScreenPos();
     const bool play = icon==Icon::play;
     ImGui::PushID(tooltip);
-    ImGui::PushStyleColor(ImGuiCol_Button,play ? editorTheme::rgb(0x307457) :
-        active ? editorTheme::rgb(0x385d83) : editorTheme::elevated);
+    ImGui::PushStyleColor(ImGuiCol_Button,play ? editorTheme::rgb(0x38634F) :
+        active ? editorTheme::selection : editorTheme::elevated);
     const bool pressed = ImGui::Button("##tool",{size,0});
     ImGui::PopStyleColor();
     drawIcon(icon,{pos.x+size*.5f,pos.y+ImGui::GetFrameHeight()*.5f},ImGui::GetColorU32(ImGuiCol_Text));

@@ -121,7 +121,10 @@ void EditorWorkspace::dockspace() {
         ImGui::DockBuilderAddNode(root, ImGuiDockNodeFlags_DockSpace);
         ImGui::DockBuilderSetNodeSize(root, window->WorkSize);
         ImGuiID middle = root;
-        const auto bottom = ImGui::DockBuilderSplitNode(middle, ImGuiDir_Down, .24f, nullptr, &middle);
+        // Absorb the status row in the tray to preserve the default render extent.
+        const float trayHeight = .24f*window->Size.y-ImGui::GetFrameHeight();
+        const float tray = trayHeight/std::max(1.f,window->WorkSize.y-ImGui::GetStyle().DockingSeparatorSize);
+        const auto bottom = ImGui::DockBuilderSplitNode(middle, ImGuiDir_Down, std::max(.18f,tray), nullptr, &middle);
         const float w = std::max(1.f,window->WorkSize.x);
         const float right = std::min(editorTheme::units(348),w*.34f);
         const float left = std::min(editorTheme::units(212),w*.185f);
@@ -136,7 +139,9 @@ void EditorWorkspace::dockspace() {
     }
     if (selectTray_)
         selectDockTab(panels[trayTab_]);
-    ImGui::DockSpaceOverViewport(root, window);
+    editorTheme::Typeface strong(editorTheme::Font::strong);
+    // Suppress the group close button even when Assets shares the dock with closable tabs.
+    ImGui::DockSpaceOverViewport(root, window, ImGuiDockNodeFlags_NoCloseButton);
 }
 
 void EditorWorkspace::showTray(int panel) {
@@ -165,6 +170,11 @@ void EditorWorkspace::draw(const Project* project, SandboxRuntime& runtime, Repo
         }
         viewportPanel_.resetSceneInput();
     }
+    scene_.runtime = &runtime;
+    if (!scene_.document && (!scene_.standalone || scene_.generation != runtime.generation())) {
+        scene_.standalone = std::make_shared<SceneDocument>();
+        scene_.generation = runtime.generation();
+    }
     if (scene_.document && !scene_.document->scene.contains(scene_.selected))
         scene_.selected.clear();
     std::string title = project ? project->name : "Standalone";
@@ -182,7 +192,7 @@ void EditorWorkspace::draw(const Project* project, SandboxRuntime& runtime, Repo
     scene_.previews = &previews;
     scene_.assets = browser_.listing();
     scene_.assetRoot = browser_.root();
-    menu(experiment, title, issue, listener, mcp, action);
+    menu(report,experiment, title, issue, listener, mcp, action);
     if (!ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() && !ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
         !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
         if (!scene_.temporary && ImGui::Shortcut(ImGuiKey_F5, ImGuiInputFlags_RouteGlobal))

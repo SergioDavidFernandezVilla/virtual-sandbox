@@ -26,6 +26,8 @@ void ViewportPanel::sceneToolbar(SceneEditor& editor, bool compact) {
     if (iconButton(local_ ? Icon::local : Icon::world,local_ ? "Local space" : "World space",local_))
         local_ = !local_;
     if (!compact) ImGui::SameLine();
+    if (iconButton(Icon::snap,"Snap transforms",snap_)) snap_ = !snap_;
+    if (!compact) ImGui::SameLine();
     auto& bus = editor.document->commands;
     ImGui::BeginDisabled(!bus.can_undo());
     if (iconButton(Icon::undo,"Undo (Ctrl+Z)"))

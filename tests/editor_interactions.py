@@ -4,7 +4,7 @@ from ctypes import wintypes as w
 import shutil
 import time
 
-from editor_play import user
+from editor_play import user, VIEW, INSPECTOR, RESET_LAYOUT
 
 
 def interactions(hwnd, mouse, shot, call, scene, circle, fixture, evidence, root):
@@ -38,13 +38,13 @@ def interactions(hwnd, mouse, shot, call, scene, circle, fixture, evidence, root
     mouse(304,588)
     time.sleep(.7)
     shot("thumbnail")
-    drag(330,630,1080,324)
+    drag(264,630,1080,324)
     assert circle()["sprite2d"].get("texture_file")=="00 new texture.png",circle()
     assert scene()["undo_depth"]==depth+1
     undo()
     assert circle()==original
     count = len(scene()["entities"])
-    drag(330,630,704,357)
+    drag(264,630,704,357)
     assert len(scene()["entities"])==count+1 and scene()["undo_depth"]==depth+1,scene()
     undo()
     assert len(scene()["entities"])==count and not scene()["dirty"]
@@ -68,9 +68,10 @@ def interactions(hwnd, mouse, shot, call, scene, circle, fixture, evidence, root
     (folder/"z damaged.png").unlink()
     time.sleep(1)
     # Hide the Inspector, then restore all columns and the Assets tray.
-    mouse(1270,34)
-    mouse(85,12)
-    mouse(112,238)
+    mouse(*VIEW)
+    mouse(*INSPECTOR)
+    mouse(*VIEW)
+    mouse(*RESET_LAYOUT)
     time.sleep(.8)
     mouse(85,143)
     mouse(99,590)

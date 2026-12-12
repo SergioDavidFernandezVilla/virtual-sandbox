@@ -9,6 +9,11 @@ void LogBuffer::push(LogLevel level, std::string_view message) {
     size_ = std::min(size_ + 1, entries_.size());
 }
 
+std::string LogBuffer::latest() const {
+    const std::scoped_lock lock(mutex_);
+    return size_ ? entries_[(next_+entries_.size()-1)%entries_.size()].text : std::string{};
+}
+
 std::vector<LogEntry> LogBuffer::snapshot() const {
     const std::scoped_lock lock(mutex_);
     std::vector<LogEntry> result;

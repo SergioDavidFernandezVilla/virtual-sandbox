@@ -5,7 +5,12 @@
 namespace vsb {
 struct AssetListing;
 struct ThumbnailSource;
+class SandboxRuntime;
 struct SceneEditor {
+    SandboxRuntime* runtime = nullptr;
+    std::shared_ptr<SceneDocument> standalone;
+    std::uint64_t generation = 0;
+    CommandBus& history() { return document ? document->commands : standalone->commands; }
     ThumbnailSource* previews = nullptr;
     std::shared_ptr<const AssetListing> assets;
     std::filesystem::path assetRoot;
@@ -27,7 +32,7 @@ struct SceneEditor {
 
     void historyShortcuts() {
         const auto& io = ImGui::GetIO();
-        if (!document || !ImGui::IsWindowFocused() || io.WantTextInput || io.AppFocusLost || ImGui::IsAnyItemActive() ||
+        if (!ImGui::IsWindowFocused() || io.WantTextInput || io.AppFocusLost || ImGui::IsAnyItemActive() ||
             ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Left) ||
             ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
             ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
@@ -43,7 +48,7 @@ struct SceneEditor {
     template<class F>
     void edit(F action) {
         try {
-            action(document->commands);
+            action(history());
             error.clear();
         } catch (const std::exception& failure) {
             error = failure.what();

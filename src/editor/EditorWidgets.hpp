@@ -1,6 +1,7 @@
 #pragma once
 namespace vsb {
 struct SceneEditor;
+class Experiment;
 struct SceneEntity;
 namespace widgets {
 inline bool resetAxis(float& value, bool scale) {
@@ -17,6 +18,11 @@ struct Properties {
     ~Properties();
     bool open;
 };
+struct Gesture { bool changed = false, finish = false; };
+Gesture axes(const char* label, float* vector, float speed, bool scale=false);
+bool card(const char* title, bool* keep=nullptr);
+void outline();
+void experimentControls(SceneEditor&, Experiment&, const char* pass);
 void field(const char* label);
 void renderSettings(SceneEditor& editor);
 void transform(SceneEditor& editor, SceneEntity& entity);

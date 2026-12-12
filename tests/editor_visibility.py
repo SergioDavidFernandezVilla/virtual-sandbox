@@ -2,7 +2,7 @@
 import ctypes as c
 from ctypes import wintypes as w
 import json
-import os
+from pbr_smoke import validation_env, validation_log
 import hashlib
 from pathlib import Path
 import shutil
@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from editor_play import user, find_window
+from editor_play import user, find_window, PLAY, STOP
 from editor_interactions import interactions
 from mcp_jobs import Client
 from render_smoke import pixels
@@ -28,8 +28,8 @@ def exercise(hwnd, client, fixture, folder):
     def mouse(x, y):
         pt = w.POINT(x, y)
         assert user.ClientToScreen(hwnd, c.byref(pt))
-        assert user.SetCursorPos(pt.x,pt.y)
         for msg in [512,513,514]:
+            assert user.SetCursorPos(pt.x,pt.y)
             assert user.PostMessageW(hwnd,msg,int(msg==513), x | y<<16)
             time.sleep(.15)
 
@@ -53,7 +53,7 @@ def exercise(hwnd, client, fixture, folder):
         time.sleep(.25)
         for _ in range(3):
             mouse(320,94+19*row)
-            if shot("selector",287,94)[:3] != (98,111,127):
+            if shot("selector",255,94)[:3] != (52,57,63):
                 return
         raise AssertionError("Target combo did not close")
 
@@ -64,10 +64,10 @@ def exercise(hwnd, client, fixture, folder):
         time.sleep(.75)
 
     def cycle():
-        mouse(236,65)
+        mouse(*PLAY)
         time.sleep(.55)
         assert call("get_state")["frame"] > 2
-        mouse(300,65)
+        mouse(*STOP)
         time.sleep(.25)
         assert call("get_state")["frame"] == 0
         assert not call("get_gpu_timings")["validation_errors"]
@@ -109,7 +109,7 @@ def exercise(hwnd, client, fixture, folder):
     original = circle()
     mouse(1261,254)
     assert "sprite2d" not in circle() and scene()["undo_depth"] == 1
-    mouse(616,65)
+    mouse(869,65)
     assert circle() == original and not scene()["dirty"]
     mouse(1261,254)
     mouse(987,115)
@@ -117,19 +117,19 @@ def exercise(hwnd, client, fixture, folder):
     mouse(1020,154)
     shot("added")
     assert circle()["sprite2d"]["kind"] == "quad" and scene()["undo_depth"] == 2
-    mouse(616,65)
+    mouse(869,65)
     assert "sprite2d" not in circle()
-    mouse(616,65)
+    mouse(869,65)
     assert circle() == original and not scene()["dirty"]
     print("Remove, add and undo restored the full circle component",flush=True)
-    mouse(236,65)
+    mouse(*PLAY)
     time.sleep(.4)
     mouse(1261,254)
     assert "sprite2d" not in circle()
-    mouse(300,65)
+    mouse(*STOP)
     time.sleep(.3)
     assert circle() == original and not scene()["dirty"]
-    mouse(1200,12)
+    mouse(1200,708)
     time.sleep(.7)
     job = call("start_render_job",frames=100000,out=str(folder/"cancelled.png"))["job_id"]
     shot("job")
@@ -148,11 +148,11 @@ def exercise(hwnd, client, fixture, folder):
         mouse(48,559)
         shot("assets")
         rows = pixels(evidence/"assets.png")[2]
-        if rows[547][48*4] > 90 and any(max(row[940:1630:4]) > 140 for row in rows[622:640]):
+        if rows[548][48*4] > 90 and any(max(row[940:1630:4]) > 140 for row in rows[622:640]):
             break
     else:
         raise AssertionError("Asset list did not appear")
-    mouse(335,630)
+    mouse(265,630)
     mouse(365,589)
     time.sleep(.3)
     shot("assigned")
@@ -168,7 +168,7 @@ def exercise(hwnd, client, fixture, folder):
     # Open a new scene from the refreshed project listing while the texture edit is dirty.
     shutil.copyfile(fixture,fixture.parent/"00 another.vsb.toml")
     time.sleep(1.1)
-    mouse(332,630)
+    mouse(265,630)
     mouse(361,589)
     shot("unsaved")
     denied = call("load_experiment", path=str(fixture), error=True)
@@ -221,7 +221,7 @@ def exercise(hwnd, client, fixture, folder):
 def main():
     root = Path(__file__).resolve().parents[1]
     exe = Path(sys.argv[1]).resolve()
-    env = dict(os.environ, VK_LOADER_DEBUG="layer", SDL_WINDOWS_RAW_KEYBOARD="0")
+    env = validation_env()
     with socket.socket() as lease:
         lease.bind(("127.0.0.1",0))
         address = lease.getsockname()
@@ -264,13 +264,14 @@ def main():
                 if app.poll() is None:
                     app.kill()
                     app.wait()
+        validation_log(evidence/"loader.log")
         assert any("Insert instance layer" in line and "VK_LAYER_KHRONOS_validation" in line
                    for line in (evidence/"loader.log").read_text().splitlines())
 
         width,height,expected = pixels(evidence/"editor.png")
         subprocess.run([exe,"--headless","--run",fixture,"--frames","4","--width",str(width),
             "--height",str(height),"--out",evidence/"headless.png","--quiet","--report",evidence/"headless.json"],
-            cwd=root,check=True,timeout=30)
+            cwd=root,env=env,check=True,timeout=30)
         assert pixels(evidence/"headless.png")== (width,height,expected)
         digest = hashlib.sha256(b"".join(expected)).hexdigest()
         assert digest == hashlib.sha256(b"".join(pixels(evidence/"headless.png")[2])).hexdigest()

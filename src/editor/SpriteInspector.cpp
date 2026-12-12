@@ -1,4 +1,5 @@
 #include "editor/EditorWidgets.hpp"
+#include "editor/EditorTheme.hpp"
 #include "editor/InspectorPanel.hpp"
 #include <glm/gtc/type_ptr.hpp>
 
@@ -13,6 +14,7 @@ void InspectorPanel::spriteInspector(SceneEditor& editor, SceneEntity& entity) {
         return idLabel;
     };
     const auto edit = [&](bool changed) {
+        widgets::outline();
         const bool finish = ImGui::IsItemDeactivatedAfterEdit() || (changed && !ImGui::IsItemActive());
         if (changed)
             editor.edit([&](CommandBus& bus) { bus.preview(PreviewSource::inspector, SetSprite2D{id, sprite}); });
@@ -36,6 +38,7 @@ void InspectorPanel::spriteInspector(SceneEditor& editor, SceneEntity& entity) {
         ImGui::EndCombo();
     }
     edit(ImGui::Checkbox(field("Visible","##Visible"), &sprite.visible));
+    editorTheme::Typeface mono(editorTheme::Font::mono);
     edit(ImGui::DragFloat2(field("Size","##Size"), glm::value_ptr(sprite.size), .25f, .001f, 1e6f));
     edit(ImGui::ColorEdit4(field("Tint","##Tint"), glm::value_ptr(sprite.color)));
     edit(ImGui::DragInt(field("Layer","##Layer"), &sprite.layer));

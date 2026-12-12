@@ -1,7 +1,7 @@
 """Interactive Windows smoke test. Requires a visible desktop at 100% scaling."""
 import ctypes as c
 from ctypes import wintypes as w
-import os
+from pbr_smoke import validation_env, validation_log
 import hashlib
 from pathlib import Path
 import socket
@@ -23,6 +23,11 @@ user.PostMessageW.argtypes = (w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 user.GetCursorPos.argtypes = (c.POINTER(w.POINT),)
 user.ClientToScreen.argtypes = (w.HWND, c.POINTER(w.POINT))
 user.SetCursorPos.argtypes = (c.c_int, c.c_int)
+
+# Default workspace, 1280 x 720 client at 96 DPI.
+PLAY, PAUSE, STEP, STOP = (592, 11), (624, 11), (656, 11), (688, 11)
+VIEW, INSPECTOR, RESET_LAYOUT = (84, 12), (111, 79), (111, 238)
+
 
 def find_window(process):
     deadline = time.monotonic() + 10
@@ -66,8 +71,8 @@ def exercise(hwnd, client, fixture, folder):
     def mouse(x, y, click=True):
         pt = w.POINT(x, y)
         assert user.ClientToScreen(hwnd, c.byref(pt))
-        assert user.SetCursorPos(pt.x, pt.y)
         for message in ([512, 513, 514] if click else [512]):
+            assert user.SetCursorPos(pt.x, pt.y)
             assert user.PostMessageW(hwnd, message, int(message == 513), x | (y << 16))
             time.sleep(.1)
 
@@ -75,7 +80,13 @@ def exercise(hwnd, client, fixture, folder):
         mouse(x, y, False)
         assert user.PostMessageW(hwnd, 513, 1, x | (y << 16))
         time.sleep(.1)
-        mouse(x + dx, y + dy, False)
+        for offset in (0.4, 0.75, 1.0):
+            px, py = x + round(dx * offset), y + round(dy * offset)
+            pt = w.POINT(px, py)
+            assert user.ClientToScreen(hwnd, c.byref(pt))
+            assert user.SetCursorPos(pt.x, pt.y)
+            assert user.PostMessageW(hwnd, 512, 1, px | (py << 16))
+            time.sleep(.1)
         assert user.PostMessageW(hwnd, 514, 0, (x + dx) | ((y + dy) << 16))
         time.sleep(.12)
 
@@ -101,10 +112,10 @@ def exercise(hwnd, client, fixture, folder):
 
     def cycle(scene=False):
         before = state()
-        mouse(236,65)
+        mouse(*PLAY)
         wait(lambda s: s["frame"] >= 3)
         reject()
-        mouse(236,65)
+        mouse(*PAUSE)
         time.sleep(.25)
         frame = state()["frame"]
         reject()
@@ -131,11 +142,11 @@ def exercise(hwnd, client, fixture, folder):
                 assert changed["undo_depth"] == 2, changed
                 copy = next(e for e in changed["entities"] if e["id"] == "green_circle_copy")
                 assert abs(copy["world_pos"][0] + 20) < 1 and abs(copy["world_pos"][1]) < 1, copy
-        mouse(268,65)
+        mouse(*STEP)
         wait(lambda s: s["frame"] == frame+1)
         time.sleep(.25)
         assert state()["frame"] == frame+1
-        mouse(300,65)
+        mouse(*STOP)
         after = wait(lambda s: s["frame"] == 0)
         for key in ["camera", "passes", "scene"]:
             assert after.get(key) == before.get(key), key
@@ -159,7 +170,7 @@ def exercise(hwnd, client, fixture, folder):
         call("scene_command", ops=[dict(op="undo")])
     assert not state()["scene"]["dirty"] and fixture.read_bytes() == original
     busy = call("start_render_job", frames=100000, out=str(folder/"job.png"))
-    mouse(236,65)
+    mouse(*PLAY)
     assert call("get_job",job_id=busy["job_id"])["state"] == "running"
     call("cancel_job",job_id=busy["job_id"])
     capture = call("step_and_capture", frames=4, reset_sim=True, out=str(folder/"editor.png"))
@@ -177,7 +188,7 @@ def main():
     root = Path(__file__).resolve().parents[1]
     exe = Path(sys.argv[1]).resolve()
     fixture = root/"experiments/render_2d_smoke/scene.vsb.toml"
-    env = dict(os.environ, VK_LOADER_DEBUG="layer", SDL_WINDOWS_RAW_KEYBOARD="0")
+    env = validation_env()
     with socket.socket() as lease:
         lease.bind(("127.0.0.1",0))
         address = lease.getsockname()
@@ -211,12 +222,13 @@ def main():
                 if app.poll() is None:
                     app.kill()
                     app.wait()
+        validation_log(folder/"loader.log")
         assert any("Insert instance layer" in line and "VK_LAYER_KHRONOS_validation" in line
                    for line in (folder/"loader.log").read_text().splitlines())
         width, height, expected = pixels(folder/"editor.png")
         subprocess.run([exe,"--headless","--run",fixture,"--frames","4","--width",str(width),
                         "--height",str(height),"--out",folder/"headless.png","--quiet",
-                        "--report",folder/"headless.json"],cwd=root,check=True,timeout=30)
+                        "--report",folder/"headless.json"],cwd=root,env=env,check=True,timeout=30)
         assert pixels(folder/"headless.png") == (width,height,expected)
         digest = hashlib.sha256(b"".join(expected)).hexdigest()
         assert digest == hashlib.sha256(b"".join(pixels(folder/"headless.png")[2])).hexdigest()

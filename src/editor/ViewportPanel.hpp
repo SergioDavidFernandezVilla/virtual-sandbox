@@ -1,6 +1,7 @@
 #pragma once
 #include "editor/EditorActions.hpp"
 #include <chrono>
+#include "editor/EditorLayout.hpp"
 
 namespace vsb {
 class Experiment;
@@ -29,7 +30,8 @@ private:
     bool gizmo(SceneEditor& editor, Experiment& experiment, ImGuiViewportRect rect, bool canStart);
     void sceneToolbar(SceneEditor& editor, bool compact);
     bool toolbar(Experiment&, SceneEditor&, ViewportState&, std::optional<EditorAction>&, float);
-    void overlay(Experiment&, SceneEditor&, ImGuiViewportRect);
+    OverlayOptions overlays_;
+    bool overlay(Experiment&, SceneEditor&, ImGuiViewportRect, bool interactive);
     void imageInput(Experiment& experiment, SceneEditor& editor, ImGuiViewportRect rect, float delta);
     void clearGesture();
 };

@@ -41,7 +41,7 @@ target_link_libraries(vsb_batch_2d PUBLIC vsb_scene)
 
 include(CTest)
 if(BUILD_TESTING)
-    foreach(case IN ITEMS hierarchy viewport_math play_session)
+    foreach(case IN ITEMS hierarchy viewport_math play_session editor_layout)
         add_executable(virtualSandbox_${case}_tests tests/${case}_tests.cpp)
         target_link_libraries(virtualSandbox_${case}_tests PRIVATE vsb_scene)
         add_test(NAME virtualSandbox_${case}_tests COMMAND virtualSandbox_${case}_tests)
@@ -96,7 +96,7 @@ add_executable(virtualSandbox
     src/editor/ProjectPaths.cpp src/editor/EditorApp.cpp src/editor/ProjectHubPanel.cpp
     src/editor/EditorWorkspace.cpp src/editor/EditorMenu.cpp src/editor/ViewportPanel.cpp
     src/editor/ViewportToolbar.cpp src/editor/ViewportOverlay.cpp src/editor/EditorPlayback.cpp src/editor/ContentBrowserPanel.cpp
-    src/editor/InspectorPanel.cpp src/editor/EditorWidgets.cpp src/editor/EditorIcons.cpp src/editor/EntityInspector.cpp src/editor/HierarchyPanel.cpp
+    src/editor/ExperimentWidgets.cpp src/editor/InspectorPanel.cpp src/editor/EditorWidgets.cpp src/editor/EditorIcons.cpp src/editor/EntityInspector.cpp src/editor/HierarchyPanel.cpp
     src/editor/AssetsPanel.cpp src/editor/SpriteInspector.cpp src/editor/PipelinePanel.cpp
     src/editor/ViewportGizmo.cpp src/editor/ConsolePanel.cpp
     src/rhi/Swapchain.cpp src/rhi/Engine.cpp src/rhi/Thumbnails.cpp src/rhi/ImGuiLayer.cpp src/rhi/ViewportComposite.cpp src/sandbox/CameraControls.cpp
@@ -109,7 +109,7 @@ target_compile_definitions(virtualSandbox PRIVATE VSB_EXPERIMENTS_DIR="${CMAKE_C
 target_link_libraries(virtualSandbox PRIVATE vsb_png vsb_project vsb_experiment vsb_mcp vsb_imguizmo SDL3::SDL3
     vsb_imgui vk-bootstrap::vk-bootstrap nlohmann_json::nlohmann_json Threads::Threads)
 if(WIN32)
-    target_link_libraries(virtualSandbox PRIVATE ws2_32)
+    target_link_libraries(virtualSandbox PRIVATE ws2_32 dwmapi)
 endif()
 if(MINGW)
     target_link_options(virtualSandbox PRIVATE -municode)
