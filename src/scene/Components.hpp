@@ -44,12 +44,37 @@ struct LightComponent {
     bool operator==(const LightComponent&) const = default;
 };
 
+enum class Shape2D { quad, roundedRect, circle, line, ring, heatmap };
+inline constexpr const char* shapeNames2D[]{"quad", "rounded_rect", "circle", "line", "ring", "heatmap"};
+
+struct Sprite2DComponent {
+    Shape2D kind = Shape2D::quad;
+    glm::vec2 size{1};
+    glm::vec4 color{1};
+    glm::vec4 uv{0, 0, 1, 1};
+    std::string texture;
+    int layer = 0, zOrder = 0;
+    bool visible = true;
+    float radius = 0.25f, thickness = 1.0f;
+    glm::vec2 end{1, 0};
+    std::string textureFile;
+    std::string binding() const { return textureFile.empty() ? texture : "@file:" + textureFile; }
+    bool operator==(const Sprite2DComponent&) const = default;
+};
+
+struct Camera2D {
+    glm::vec2 pos{0};
+    float zoom = 1.0f;
+    bool operator==(const Camera2D&) const = default;
+};
+
 struct SceneEntity {
     IdComponent identity;
     std::string parent;
     TransformComponent transform;
     std::optional<MeshComponent> mesh;
     std::optional<LightComponent> light;
+    std::optional<Sprite2DComponent> sprite2D{};
     bool operator==(const SceneEntity&) const = default;
 };
 

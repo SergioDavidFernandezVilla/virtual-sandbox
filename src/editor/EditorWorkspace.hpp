@@ -16,11 +16,13 @@ public:
     void save(Report& report);
     void suspendViewport(SceneDocument* document);
     void draw(const Project* project, SandboxRuntime& runtime, Report& report, const TcpStatus* listener,
-        bool mcp, std::uint64_t texture, float delta, std::optional<EditorAction>& action);
+        bool mcp, std::uint64_t texture, ThumbnailSource& previews, float delta, std::optional<EditorAction>& action);
 
     ViewportState viewport;
+    void transport(SandboxRuntime& runtime, Transport command);
 
 private:
+    static constexpr const char* panels[] = {"Viewport", "Outliner", "Inspector", "Assets", "Console", "Shader Errors", "Pipeline & Profiler", "MCP"};
     void menu(Experiment* experiment, const std::string& title, const RuntimeIssue* issue, const TcpStatus* listener,
               bool mcp, std::optional<EditorAction>& action);
     void dockspace();
@@ -32,13 +34,12 @@ private:
     InspectorPanel inspector_;
     SceneEditor scene_;
     ConsolePanel console_;
-    std::array<bool, 5> visible_{true, true, true, true, true};
+    std::array<bool, PanelCount> visible_{};
     bool buildLayout_ = false;
     bool saveRequested_ = false;
     bool trayCollapsed_ = false;
     bool selectTray_ = false;
-    int trayTab_ = 3;
-    ConsoleTab requestedTab_ = ConsoleTab::none;
+    int trayTab_ = Assets;
     bool hadIssue_ = false;
     double recoveredUntil_ = 0;
 };

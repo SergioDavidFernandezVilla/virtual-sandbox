@@ -23,13 +23,21 @@ void quote(std::ostream& out, std::string_view value) {
 }
 }
 
-void Report::validation(std::string_view message) {
+void Report::validation(std::string_view message, std::string_view code, std::string_view pass) {
+    validationCount_.fetch_add(1, std::memory_order_relaxed);
     constexpr std::size_t maxLength = 320;
     auto size = std::min(message.size(), maxLength);
     while (size < message.size() && (static_cast<unsigned char>(message[size]) & 0xc0) == 0x80)
         --size;
     const auto shortened = message.substr(0, size);
     const std::scoped_lock lock(mutex_);
+    auto detailSize = std::min<std::size_t>(message.size(), 4096);
+    while (detailSize < message.size() && (static_cast<unsigned char>(message[detailSize]) & 0xc0) == 0x80)
+        --detailSize;
+    const auto detail = message.substr(0, detailSize);
+    if (validationDetails_.size() < 32 &&
+        std::ranges::none_of(validationDetails_, [&](const auto& item) { return item.message == detail && item.pass == pass; }))
+        validationDetails_.push_back({std::string(detail), std::string(code.substr(0, 128)), std::string(pass.substr(0, 128))});
     if (validationErrors_.size() < 10 &&
         std::find(validationErrors_.begin(), validationErrors_.end(), shortened) == validationErrors_.end()) {
         validationErrors_.emplace_back(shortened);
@@ -50,6 +58,11 @@ bool Report::ok() const {
 std::vector<std::string> Report::validationErrors() const {
     const std::scoped_lock lock(mutex_);
     return validationErrors_;
+}
+
+std::vector<ValidationDetail> Report::validationDetails() const {
+    const std::scoped_lock lock(mutex_);
+    return validationDetails_;
 }
 
 void Report::write(const std::filesystem::path& path) const {

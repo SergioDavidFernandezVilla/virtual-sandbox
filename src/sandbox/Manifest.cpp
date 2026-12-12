@@ -94,13 +94,17 @@ PassSpec readPass(const toml::node& entry, const Manifest& manifest,
     const auto type = string(field(pass, "type"));
     if (type == "graphics")
         spec.graphics = readGraphics(manifest, pass);
+    else if (type == "render_2d") {
+        spec.graphics = readGraphics2D(pass);
+        spec.render2D = true;
+    }
     else if (type == "compute") {
         const auto& shader = field(pass, "shader");
         spec.shader = relativeFile(manifest, shader);
         if (spec.shader.extension() != ".comp" && spec.shader.extension() != ".slang")
             invalid(shader, "Expected a relative .comp or .slang shader path");
     } else {
-        invalid(entry, "Expected pass type 'compute' or 'graphics'");
+        invalid(entry, "Expected pass type 'compute', 'graphics' or 'render_2d'");
     }
     if (const auto* once = pass.get("once"))
         spec.once = boolean(*once);
@@ -120,27 +124,33 @@ PassSpec readPass(const toml::node& entry, const Manifest& manifest,
         invalid(entry, "Graphics passes do not dispatch workgroups");
     if (const auto* inputs = pass.get("inputs"))
         spec.inputs = names(*inputs);
+    if (const auto* after = pass.get("depends_on"))
+        spec.after = names(*after);
     spec.outputs = names(field(pass, "outputs"));
     if (spec.outputs.empty())
         invalid(entry, "A pass needs at least one output");
-    if (spec.graphics && (spec.outputs.size() != 1 || manifest.buffers.contains(spec.outputs.front())))
-        invalid(entry, "A graphics pass needs exactly one color image output");
+    if (spec.render2D && spec.outputs.size() != 1)
+        invalid(entry, "render_2d requires one color output");
+    if (spec.render2D || pass.contains("accesses"))
+        readAccesses(manifest, pass, spec);
     std::set<std::string> used;
     for (const auto& input : spec.inputs) {
-        if (!defined.contains(input) || !used.insert(input).second)
+        if ((!defined.contains(input) && !pass.contains("accesses") && !spec.render2D) || !used.insert(input).second)
             invalid(entry, "Input '" + input + "' must be distinct and written by an earlier pass");
     }
     std::set<std::string> written;
     for (const auto& output : spec.outputs) {
         const auto image = manifest.resources.find(output);
         const bool buffer = manifest.buffers.contains(output);
+        if (spec.graphics && buffer)
+            invalid(entry, "Graphics outputs must be color images");
         if ((!buffer && image == manifest.resources.end() && output != "final") || !written.insert(output).second)
             invalid(entry, "Unknown or repeated output '" + output + "'");
         if (used.contains(output) && !buffer && (image == manifest.resources.end() || !image->second.pingPong))
             invalid(entry, "Image read/write in the same pass requires ping_pong");
         if (spec.graphics && used.contains(output))
             invalid(entry, "The graphics color attachment cannot also be a descriptor");
-        if (spec.graphics && !spec.graphics->clear && !defined.contains(output))
+        if (spec.graphics && !spec.graphics->clear && !defined.contains(output) && !pass.contains("accesses") && !spec.render2D)
             invalid(entry, "Graphics LOAD requires a previously initialized color attachment or clear_color");
         defined.insert(output);
     }
@@ -192,10 +202,11 @@ Manifest readManifest(const std::filesystem::path& path, const SceneDocument* sc
         for (const auto& entry : array(passes))
             manifest.passes.push_back(readPass(entry, manifest, defined, passNames));
         for (const auto& pass : manifest.passes)
-            if (pass.graphics && pass.graphics->sceneSource && !sceneDocument)
+            if (pass.graphics && (pass.graphics->sceneSource || pass.render2D) && !sceneDocument)
                 throw ExperimentError({displayPath(path), pass.line, "Graphics source 'scene' requires a .vsb.toml scene"});
         if (!defined.contains("final"))
             invalid(passes, "At least one pass must write 'final'");
+        compileGraph(manifest, sceneDocument);
         return manifest;
     } catch (const toml::parse_error& error) {
         throw ExperimentError({displayPath(path), error.source().begin.line,

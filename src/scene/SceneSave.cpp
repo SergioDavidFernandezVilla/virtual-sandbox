@@ -74,6 +74,25 @@ toml::table writeEntity(const SceneEntity& entity, const fs::path& source, const
         fields.is_inline(true);
         data.insert("light", std::move(fields));
     }
+    if (const auto& sprite = entity.sprite2D) {
+        toml::table fields{{"kind", shapeNames2D[static_cast<unsigned>(sprite->kind)]}};
+        const Sprite2DComponent defaults;
+        writeVector(fields, "size", sprite->size, defaults.size);
+        writeVector(fields, "color", sprite->color, defaults.color);
+        writeVector(fields, "uv", sprite->uv, defaults.uv);
+        writeVector(fields, "end", sprite->end, defaults.end);
+        if (!sprite->textureFile.empty())
+            fields.insert("texture_file", source == target ? sprite->textureFile :
+                relativeAsset(source / pathFromText(sprite->textureFile), target));
+        if (!sprite->texture.empty()) fields.insert("texture", sprite->texture);
+        if (sprite->layer != 0) fields.insert("layer", sprite->layer);
+        if (sprite->zOrder != 0) fields.insert("z_order", sprite->zOrder);
+        if (!sprite->visible) fields.insert("visible", false);
+        if (sprite->radius != defaults.radius) fields.insert("radius", sprite->radius);
+        if (sprite->thickness != defaults.thickness) fields.insert("thickness", sprite->thickness);
+        fields.is_inline(true);
+        data.insert("sprite2d", std::move(fields));
+    }
     return data;
 }
 }
@@ -114,6 +133,12 @@ void save_scene(SceneDocument& document, const fs::path& path) {
         camera.insert("far", config.farPlane);
     if (!camera.empty())
         scene.insert("camera", std::move(camera));
+    toml::table camera2D;
+    writeVector(camera2D, "pos", document.camera2D.pos, glm::vec2{0});
+    if (document.camera2D.zoom != 1.0f)
+        camera2D.insert("zoom", document.camera2D.zoom);
+    if (!camera2D.empty())
+        scene.insert("camera2d", std::move(camera2D));
     doc.insert("scene", std::move(scene));
     toml::array entities;
     for (const auto& id : document.scene.orderedIds())

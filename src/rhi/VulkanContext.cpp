@@ -20,7 +20,9 @@ VKAPI_ATTR VkBool32 VKAPI_CALL onValidation(VkDebugUtilsMessageSeverityFlagBitsE
         (type & (VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
                  VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT))) {
         try {
-            static_cast<Report*>(user)->validation(data->pMessage);
+            const auto* pass = data->cmdBufLabelCount ? data->pCmdBufLabels[0].pLabelName : nullptr;
+            static_cast<Report*>(user)->validation(data->pMessage, data->pMessageIdName ? data->pMessageIdName : "",
+                                                   pass ? pass : "");
         } catch (...) {
             return VK_FALSE;
         }
@@ -79,8 +81,10 @@ VulkanContext::VulkanContext(SDL_Window* window, Report& report) {
     if (window)
         selector.set_surface(surface);
 
-    const auto selected = require(selector.select(vkb::DeviceSelectionMode::only_fully_suitable),
+    auto selected = require(selector.select(vkb::DeviceSelectionMode::only_fully_suitable),
                                   "Select Vulkan 1.3 device");
+    if (report.telemetry)
+        memoryBudgetSupported_ = selected.enable_extension_if_present(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     physical = selected.physical_device;
     report.gpu = selected.name;
     const auto builtDevice = require(vkb::DeviceBuilder(selected).build(), "Create Vulkan device");
@@ -109,5 +113,28 @@ VulkanContext::VulkanContext(SDL_Window* window, Report& report) {
 VulkanContext::~VulkanContext() {
     if (device)
         vkDeviceWaitIdle(device);
+}
+
+MemoryBudget VulkanContext::memoryBudget() const {
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{};
+    budget.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
+    VkPhysicalDeviceMemoryProperties2 properties{};
+    properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2;
+    if (memoryBudgetSupported_)
+        properties.pNext = &budget;
+    vkGetPhysicalDeviceMemoryProperties2(physical, &properties);
+    MemoryBudget result;
+    result.available = memoryBudgetSupported_;
+    for (std::uint32_t i = 0; i < properties.memoryProperties.memoryHeapCount; ++i) {
+        const auto& heap = properties.memoryProperties.memoryHeaps[i];
+        if (heap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+            result.capacity += heap.size;
+            if (memoryBudgetSupported_) {
+                result.used += budget.heapUsage[i];
+                result.budget += budget.heapBudget[i];
+            }
+        }
+    }
+    return result;
 }
 }

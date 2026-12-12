@@ -30,7 +30,8 @@ description: Folder map for a virtualSandbox project. Read it before looking for
 )";
 
 void ensureLocalDirectory(const fs::path& directory) {
-    if (fs::is_symlink(fs::symlink_status(directory)) || fs::weakly_canonical(directory) != directory)
+    const auto status = fs::symlink_status(directory);
+    if (fs::is_symlink(status) || (fs::exists(status) && fs::canonical(directory) != directory))
         throw std::runtime_error("Project skill path cannot contain linked directories.");
     fs::create_directory(directory);
 }
@@ -54,7 +55,7 @@ void appendDirectories(std::string& tree, const fs::path& parent, std::size_t in
     for (const auto& entry : fs::directory_iterator(parent)) {
         const auto& path = entry.path();
         if (path.filename() != ".git" && path.filename() != ".vsb" &&
-            fs::is_directory(entry.symlink_status()) && fs::weakly_canonical(path) == path)
+            fs::is_directory(entry.symlink_status()) && fs::canonical(path) == path)
             children.push_back(path);
     }
     std::ranges::sort(children);

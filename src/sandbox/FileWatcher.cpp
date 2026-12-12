@@ -11,8 +11,9 @@ FileWatcher::Stamp FileWatcher::stamp(const std::filesystem::path& path) {
 }
 
 void FileWatcher::watch(const std::vector<std::filesystem::path>& paths) {
-    std::map<std::filesystem::path, Stamp> updated;
-    for (const auto& path : paths) {
+    decltype(paths_) updated;
+    for (const auto& input : paths) {
+        const auto path = shaderDependencyPath(input);
         const auto old = paths_.find(path);
         updated.try_emplace(path, old == paths_.end() ? stamp(path) : old->second);
     }
@@ -20,15 +21,16 @@ void FileWatcher::watch(const std::vector<std::filesystem::path>& paths) {
     next_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
 }
 
-bool FileWatcher::changed() {
+ShaderPaths FileWatcher::changed() {
     const auto now = std::chrono::steady_clock::now();
     if (now < next_)
-        return false;
+        return {};
     next_ = now + std::chrono::milliseconds(200);
-    bool dirty = false;
+    ShaderPaths dirty;
     for (auto& [path, previous] : paths_) {
         const auto current = stamp(path);
-        dirty |= previous != current;
+        if (previous != current)
+            dirty.insert(path);
         previous = current;
     }
     return dirty;

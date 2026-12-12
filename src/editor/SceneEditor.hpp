@@ -3,10 +3,19 @@
 #include <imgui.h>
 
 namespace vsb {
+struct AssetListing;
+struct ThumbnailSource;
 struct SceneEditor {
+    ThumbnailSource* previews = nullptr;
+    std::shared_ptr<const AssetListing> assets;
+    std::filesystem::path assetRoot;
     SceneDocument* document = nullptr;
+    std::filesystem::path projectRoot;
     std::string selected;
     std::string error;
+    bool temporary = false, view2D = false, blocked = false;
+    int operation = 1;
+    void sceneShortcuts();
 
     void select(std::string id) {
         if (selected != id) {

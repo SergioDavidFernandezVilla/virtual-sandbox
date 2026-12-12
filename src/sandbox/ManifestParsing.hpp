@@ -13,4 +13,7 @@ bool boolean(const toml::node& node);
 std::filesystem::path relativeFile(const Manifest& manifest, const toml::node& node);
 void readResources(Manifest& manifest, const toml::table& doc, const toml::table& scene);
 GraphicsSpec readGraphics(const Manifest& manifest, const toml::table& node);
+GraphicsSpec readGraphics2D(const toml::table& node);
+void readAccesses(const Manifest& manifest, const toml::table& node, PassSpec& pass);
+void compileGraph(Manifest& manifest, const SceneDocument* scene);
 }

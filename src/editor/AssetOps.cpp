@@ -4,6 +4,10 @@
 #include "editor/ProjectTemplates.hpp"
 #include "EmbeddedProjectTemplates.hpp"
 #include <toml++/toml.hpp>
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#endif
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -115,17 +119,28 @@ AssetResult AssetOps::resolve(const fs::path& root, const fs::path& relative) {
     return perform([&]() -> AssetResult {
         if (relative.has_root_path() || !fs::is_directory(root))
             return failure("Select a path inside an existing project folder.");
-        const auto base = fs::weakly_canonical(root);
+        const auto base = fs::canonical(root);
         auto current = base;
         for (const auto& part : relative) {
             if (!validName(pathText(part)))
                 return failure("Path contains an invalid component or leaves the project.");
             current /= part;
-            const auto canonical = fs::weakly_canonical(current);
-            if (fs::is_symlink(fs::symlink_status(current)) || canonical != current)
+            const auto status = fs::symlink_status(current);
+            bool linked = fs::is_symlink(status);
+            if (fs::exists(status)) {
+                const auto real = fs::canonical(current);
+#ifdef _WIN32
+                const auto flags = GetFileAttributesW(current.c_str());
+                linked |= flags == INVALID_FILE_ATTRIBUTES || (flags & FILE_ATTRIBUTE_REPARSE_POINT) ||
+                    CompareStringOrdinal(real.c_str(), -1, current.c_str(), -1, TRUE) != CSTR_EQUAL;
+#else
+                linked |= real != current;
+#endif
+            }
+            if (linked)
                 return failure("Linked paths cannot be used for project file operations.");
         }
-        return {{}, current};
+        return {{}, current.lexically_normal()};
     });
 }
 

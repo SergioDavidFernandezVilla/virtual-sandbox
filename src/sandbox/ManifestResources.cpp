@@ -85,8 +85,8 @@ void readResources(Manifest& manifest, const toml::table& doc, const toml::table
             ResourceSpec resource;
             resource.line = node.source().begin.line;
             resource.format = string(field(fields, "format"));
-            if (resource.format != "rgba8" && resource.format != "rgba16f")
-                invalid(node, "Image format must be rgba8 or rgba16f");
+            if (resource.format != "rgba8" && resource.format != "rgba16f" && resource.format != "r32f")
+                invalid(node, "Image format must be rgba8, rgba16f or r32f");
             if (const auto* scale = fields.get("scale"))
                 resource.scale = number(*scale);
             if (resource.scale <= 0)
@@ -199,6 +199,18 @@ GraphicsSpec readGraphics(const Manifest& manifest, const toml::table& node) {
         else if (value != "back")
             invalid(*cull, "Cull must be back, front or none");
     }
+    if (const auto* clear = node.get("clear_color"))
+        result.clear = vector<4>(*clear);
+    return result;
+}
+
+GraphicsSpec readGraphics2D(const toml::table& node) {
+    for (const auto* key : {"vertex", "fragment", "shader", "mesh", "source", "depth", "cull", "params", "once"})
+        if (const auto* value = node.get(key))
+            invalid(*value, "Field is not supported by render_2d");
+    GraphicsSpec result;
+    result.depth = false;
+    result.cull = CullMode::none;
     if (const auto* clear = node.get("clear_color"))
         result.clear = vector<4>(*clear);
     return result;

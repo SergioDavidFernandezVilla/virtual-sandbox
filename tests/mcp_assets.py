@@ -42,7 +42,7 @@ def main():
         assert reply["jsonrpc"] == "2.0" and reply["id"] not in replies, reply
         replies[reply["id"]] = reply["result"]
     assert set(replies) == set(range(1, 9)), replies
-    assert len(replies[2]["tools"]) == 8, replies[2]
+    assert len(replies[2]["tools"]) == 14 and any(t["name"] == "get_render_graph" for t in replies[2]["tools"]), replies[2]
     for identifier in (3, 6):
         value = result(replies[identifier])
         assert value["status"] == "ok" and not value["shader_errors"], value
@@ -64,7 +64,7 @@ def main():
     assert capture["status"] == "ok" and capture["frame"] == 3 and not capture["validation_errors"], capture
     png = ROOT / capture["out"]
     assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
-    print(f"MCP assets: exit=0, JSON-RPC={len(replies)}, tools=8, PNG={png.stat().st_size} bytes")
+    print(f"MCP assets: exit=0, JSON-RPC={len(replies)}, tools={len(replies[2]['tools'])}, PNG={png.stat().st_size} bytes")
     print(json.dumps({"textures": state["textures"], "buffers": state["buffers"]}, separators=(",", ":")))
 
 

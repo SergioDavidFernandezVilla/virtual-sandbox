@@ -2,6 +2,7 @@
 #include "control/TcpBridge.hpp"
 #include "core/CliOptions.hpp"
 #include "core/Report.hpp"
+#include "core/Telemetry.hpp"
 #include "editor/ProjectPaths.hpp"
 #include "rhi/Engine.hpp"
 #include <iostream>
@@ -25,7 +26,7 @@ int run(int argc, char** argv) {
         std::cout << "virtualSandbox [--headless] [--frames N] [--width W] [--height H]\n"
                      "               [--out PATH.png] [--report PATH.json] [--quiet]\n"
                      "               [--run EXPERIMENT.toml] [--no-hot-reload] [--camera x,y,z:tx,ty,tz]\n"
-                     "               [--project DIR] [--config-dir DIR]\n"
+                     "               [--project DIR] [--config-dir DIR] [--telemetry-dir DIR]\n"
                      "               [--mcp | --listen [host:port] | --mcp-attach [host:port] [--fallback-headless]]\n"
                      "virtualSandbox --create-project DIR --name NAME [--template blank_compute|sdf_lab|gpu_sim|scene_3d|ecs_scene]\n";
         return 0;
@@ -33,6 +34,7 @@ int run(int argc, char** argv) {
 
     vsb::CliOptions options;
     vsb::Report report;
+    std::unique_ptr<vsb::Telemetry> telemetry;
     bool engineFailed = false;
     try {
         vsb::parseCli(argc, argv, options);
@@ -67,9 +69,13 @@ int run(int argc, char** argv) {
             options.experiment = project->defaultExperiment;
             rememberProject(options, *project, report);
         }
+        if (!options.telemetryDir.empty()) {
+            telemetry = std::make_unique<vsb::Telemetry>(options.telemetryDir);
+            report.telemetry = telemetry.get();
+        }
         vsb::Engine engine(options, report, std::move(project));
         if (options.listen) {
-            vsb::ControlQueue control;
+            vsb::ControlQueue control(report.telemetry);
             std::unique_ptr<vsb::TcpControlServer> listener;
             vsb::TcpStatus startupError;
             try {
@@ -87,7 +93,7 @@ int run(int argc, char** argv) {
             else
                 engine.run(nullptr, nullptr, &startupError);
         } else if (options.mcp) {
-            vsb::ControlQueue control;
+            vsb::ControlQueue control(report.telemetry);
             const vsb::McpServer server(control);
             engine.run(&control);
         } else {

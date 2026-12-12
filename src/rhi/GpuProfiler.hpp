@@ -15,6 +15,7 @@ public:
     void endPass(std::size_t frameSlot, VkCommandBuffer commands);
     void collect(std::size_t frameSlot, Report& report);
     GpuFrameTime last() const;
+    bool timestampsAvailable() const { return capacity_ != 0; }
     GpuTimingSnapshot snapshot() const;
 
 private:
@@ -22,16 +23,10 @@ private:
         VkQueryPool pool = VK_NULL_HANDLE;
         std::vector<std::size_t> passes;
     };
-    struct Sample {
-        double total = 0;
-        std::vector<double> passes;
-    };
-
-    GpuFrameTime named(const Sample& sample) const;
     const VulkanContext& gpu_;
     std::vector<std::string> names_;
     std::array<Slot, MAX_FRAMES_IN_FLIGHT> slots_;
-    std::deque<Sample> history_;
+    TimingHistory history_;
     std::uint32_t capacity_ = 0;
     std::uint64_t mask_ = 0;
     double tickMs_ = 0;

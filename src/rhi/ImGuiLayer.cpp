@@ -1,4 +1,6 @@
 #include "rhi/ImGuiLayer.hpp"
+#include "rhi/ViewportComposite.hpp"
+#include "sandbox/GpuResources.hpp"
 #include "core/PathText.hpp"
 #include "editor/EditorTheme.hpp"
 #include <SDL3/SDL_video.h>
@@ -51,12 +53,12 @@ void applyEditorTheme(float scale) {
     ImGui::StyleColorsDark(&style);
     style.WindowPadding = {10, 8};
     style.FramePadding = {6, 4};
-    style.ItemSpacing = {8, 5};
+    style.ItemSpacing = {6, 4};
     style.ItemInnerSpacing = {6, 5};
     style.WindowRounding = 4;
     style.ChildRounding = 3;
     style.PopupRounding = 4;
-    style.FrameRounding = 3;
+    style.FrameRounding = 4;
     style.TabRounding = 3;
     style.ScrollbarRounding = 4;
     style.WindowBorderSize = 1;
@@ -100,7 +102,7 @@ void applyEditorTheme(float scale) {
     colors[ImGuiCol_Header] = selection;
     colors[ImGuiCol_HeaderHovered] = colors[ImGuiCol_ButtonHovered] = colors[ImGuiCol_TabHovered] =
         colors[ImGuiCol_FrameBgHovered] = hovered;
-    colors[ImGuiCol_HeaderActive] = colors[ImGuiCol_ButtonActive] = colors[ImGuiCol_FrameBgActive] = selection;
+    colors[ImGuiCol_HeaderActive] = colors[ImGuiCol_ButtonActive] = colors[ImGuiCol_FrameBgActive] = rgb(0x426589);
     colors[ImGuiCol_TextSelectedBg] = rgb(0x8CA8C4, 0.30f);
 }
 
@@ -115,6 +117,7 @@ ImGuiLayer::ImGuiLayer(SDL_Window* window, const VulkanContext& gpu) : gpu_(gpu)
         throw std::runtime_error("Cannot create ImGui context");
     cleanup_.push([] { ImGui::DestroyContext(); });
     auto& io = ImGui::GetIO();
+    io.UserData = this;
     io.IniFilename = nullptr;
     io.LogFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_NavEnableKeyboard;
@@ -129,10 +132,14 @@ ImGuiLayer::ImGuiLayer(SDL_Window* window, const VulkanContext& gpu) : gpu_(gpu)
     sampler.addressModeU = sampler.addressModeV = sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     VK_CHECK(vkCreateSampler(gpu_.device, &sampler, nullptr, &sampler_));
     cleanup_.push([this] { vkDestroySampler(gpu_.device, sampler_, nullptr); });
+    sampler.magFilter = sampler.minFilter = VK_FILTER_NEAREST;
+    VK_CHECK(vkCreateSampler(gpu_.device, &sampler, nullptr, &nearest_));
+    cleanup_.push([this] { vkDestroySampler(gpu_.device, nearest_, nullptr); });
 }
 
 ImGuiLayer::~ImGuiLayer() {
     if (vulkanReady_) {
+        thumbnails.reset();
         releaseViewport();
         ImGui_ImplVulkan_Shutdown();
     }
@@ -142,12 +149,16 @@ void ImGuiLayer::configure(VkFormat format, std::uint32_t imageCount) {
     if (vulkanReady_ && format == format_ && imageCount == imageCount_)
         return;
     if (vulkanReady_) {
+        thumbnails.reset();
         releaseViewport();
         ImGui_ImplVulkan_Shutdown();
         vulkanReady_ = false;
     }
     format_ = format;
     imageCount_ = imageCount;
+    viewportPipelineCleanup_.flush();
+    composites_ = {};
+    activeComposite_ = VK_NULL_HANDLE;
 
     ImGui_ImplVulkan_InitInfo info{};
     info.ApiVersion = VK_API_VERSION_1_3;
@@ -159,7 +170,7 @@ void ImGuiLayer::configure(VkFormat format, std::uint32_t imageCount) {
     info.MinImageCount = 2;
     info.ImageCount = imageCount_;
     info.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
-    info.DescriptorPoolSize = 16;
+    info.DescriptorPoolSize = 96;
     info.CheckVkResultFn = checkBackend;
     info.UseDynamicRendering = true;
     info.PipelineRenderingCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
@@ -168,18 +179,56 @@ void ImGuiLayer::configure(VkFormat format, std::uint32_t imageCount) {
     if (imageCount_ < info.MinImageCount || !ImGui_ImplVulkan_Init(&info))
         throw std::runtime_error("Cannot initialize dynamic rendering for ImGui");
     vulkanReady_ = true;
+    thumbnails = std::make_unique<Thumbnails>(gpu_, sampler_);
 }
 
-std::uint64_t ImGuiLayer::viewportTexture(VkImageView view) {
-    if (!viewport_)
-        viewport_ = ImGui_ImplVulkan_AddTexture(sampler_, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    return (ImTextureID)viewport_;
+std::uint64_t ImGuiLayer::viewportTexture(std::size_t slot, VkImageView view) {
+    auto& set = viewports_.at(slot);
+    if (!set)
+        set = ImGui_ImplVulkan_AddTexture(sampler_, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    return (ImTextureID)set;
+}
+
+// The slot fence has signalled. Resolve ping-pong after record, before ImGui records any binds.
+void ImGuiLayer::bindViewport(std::size_t slot, const GpuImage& image, bool final, bool premultiplied) {
+    VkDescriptorImageInfo info{final ? sampler_ : nearest_, image.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = viewports_.at(slot);
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &info;
+    vkUpdateDescriptorSets(gpu_.device, 1, &write, 0, nullptr);
+    activeComposite_ = VK_NULL_HANDLE;
+    if (final && !premultiplied)
+        return;
+    const unsigned mode = final ? 0 : image.format == VK_FORMAT_R16G16B16A16_SFLOAT ? 1 :
+        image.format == VK_FORMAT_R8G8B8A8_UNORM ? 2 : 3;
+    constexpr const char* shaders[]{"viewport_composite.frag","viewport_hdr.frag","viewport_rgb.frag","viewport_scalar.frag"};
+    auto& pipeline = composites_[mode];
+    if (!pipeline)
+        pipeline = createViewportComposite(gpu_, format_, viewportPipelineCleanup_, shaders[mode]);
+    activeComposite_ = pipeline;
+}
+
+void ImGuiLayer::drawViewportImage(std::uint64_t texture, ImVec2 size) {
+    auto& layer = *static_cast<ImGuiLayer*>(ImGui::GetIO().UserData);
+    auto* draw = ImGui::GetWindowDrawList();
+    draw->AddCallback([](const ImDrawList*, const ImDrawCmd* command) {
+        const auto& state = *static_cast<ImGui_ImplVulkan_RenderState*>(ImGui::GetPlatformIO().Renderer_RenderState);
+        const auto& viewport = *static_cast<const ImGuiLayer*>(command->UserCallbackData);
+        if (viewport.activeComposite_)
+            vkCmdBindPipeline(state.CommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, viewport.activeComposite_);
+    }, &layer);
+    ImGui::Image(texture, size);
+    draw->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
 }
 
 void ImGuiLayer::releaseViewport() {
-    if (viewport_) {
-        ImGui_ImplVulkan_RemoveTexture(viewport_);
-        viewport_ = VK_NULL_HANDLE;
+    for (auto& set : viewports_) {
+        if (set)
+            ImGui_ImplVulkan_RemoveTexture(set);
+        set = VK_NULL_HANDLE;
     }
 }
 

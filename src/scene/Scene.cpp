@@ -36,6 +36,17 @@ void validate(const SceneEntity& e) {
     if (!finite(e.transform.position) || !finite(e.transform.rotation_deg) || !finite(e.transform.scale) ||
         glm::any(glm::lessThan(glm::abs(e.transform.scale), glm::vec3{1e-6f})))
         throw std::invalid_argument("Transforms require finite values and nonzero scale");
+    if (e.sprite2D) {
+        const auto& s = *e.sprite2D;
+        const bool textured = !s.texture.empty() || !s.textureFile.empty();
+        if (!finite(s.size) || !finite(s.color) || !finite(s.uv) || !finite(s.end) ||
+            !std::isfinite(s.radius) || !std::isfinite(s.thickness) || s.size.x <= 0 || s.size.y <= 0 ||
+            s.radius < 0 || s.thickness <= 0 || s.color.a < 0 || s.color.a > 1 ||
+            (s.kind == Shape2D::line && s.end == glm::vec2{0}) ||
+            (!s.texture.empty() && !s.textureFile.empty()) || (s.kind == Shape2D::heatmap && !textured) ||
+            (textured && s.kind != Shape2D::quad && s.kind != Shape2D::heatmap))
+            throw std::invalid_argument("Invalid Sprite2D dimensions, color or texture");
+    }
     if (e.mesh && (e.mesh->mesh.empty() || e.mesh->mesh.find('\0') != std::string::npos ||
         !finite(e.mesh->base_color)))
         throw std::invalid_argument("Invalid mesh name or color");
@@ -70,6 +81,8 @@ SceneEntity Scene::entity(const std::string& id) const {
         result.mesh = *mesh;
     if (const auto* light = registry.try_get<LightComponent>(handle))
         result.light = *light;
+    if (const auto* sprite = registry.try_get<Sprite2DComponent>(handle))
+        result.sprite2D = *sprite;
     return result;
 }
 
@@ -172,6 +185,7 @@ void Scene::replace(const SceneEntity& e) {
     registry.get<IdComponent>(handle).name = e.identity.name;
     setOptional(registry, handle, e.mesh);
     setOptional(registry, handle, e.light);
+    setOptional(registry, handle, e.sprite2D);
     ++data_->revision;
 }
 

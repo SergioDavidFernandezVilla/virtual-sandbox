@@ -16,6 +16,7 @@ struct MeshEdit {
     std::optional<glm::vec4> color;
     std::optional<bool> visible;
 };
+struct SetSprite2D { std::string id; std::optional<Sprite2DComponent> value; };
 struct LightEdit {
     std::optional<LightComponent::Type> type;
     std::optional<glm::vec3> color;
@@ -24,6 +25,8 @@ struct LightEdit {
 struct SetMesh { std::string id; std::optional<MeshEdit> value; };
 struct SetLight { std::string id; std::optional<LightEdit> value; };
 
-using SceneOp = std::variant<CreateEntity, DeleteEntity, ReparentEntity, SetTransform, SetMetadata, SetMesh, SetLight>;
+using SceneOp = std::variant<CreateEntity, DeleteEntity, ReparentEntity, SetTransform, SetMetadata, SetMesh, SetLight, SetSprite2D>;
 using BatchCommand = std::vector<SceneOp>;
+class Scene;
+BatchCommand duplicateSubtree(const Scene& scene, const std::string& root);
 }

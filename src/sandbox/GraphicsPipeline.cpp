@@ -13,7 +13,8 @@ VkShaderModule shaderModule(const VulkanContext& gpu, DeletionQueue& cleanup, co
 }
 
 VkPipeline graphicsPipeline(const VulkanContext& gpu, VkPipelineLayout layout, const GraphicsSpec& spec,
-    const ShaderBinary& vertex, const ShaderBinary& fragment, const ShaderLayout& reflected, VkFormat color) {
+    const ShaderBinary& vertex, const ShaderBinary& fragment, const ShaderLayout& reflected,
+    std::span<const VkFormat> colors, bool premultiplied, const VkPipelineVertexInputStateCreateInfo* customInput) {
     DeletionQueue temporary;
     std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
     stages[0].sType = stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -69,10 +70,17 @@ VkPipeline graphicsPipeline(const VulkanContext& gpu, VkPipelineLayout layout, c
     VkPipelineColorBlendAttachmentState attachment{};
     attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                 VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    if (premultiplied) {
+        attachment.blendEnable = VK_TRUE;
+        attachment.srcColorBlendFactor = attachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        attachment.dstColorBlendFactor = attachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        attachment.colorBlendOp = attachment.alphaBlendOp = VK_BLEND_OP_ADD;
+    }
     VkPipelineColorBlendStateCreateInfo blend{};
     blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    blend.attachmentCount = 1;
-    blend.pAttachments = &attachment;
+    const std::vector attachments(colors.size(), attachment);
+    blend.attachmentCount = static_cast<std::uint32_t>(attachments.size());
+    blend.pAttachments = attachments.data();
     constexpr std::array dynamicStates{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dynamic{};
     dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
@@ -81,15 +89,15 @@ VkPipeline graphicsPipeline(const VulkanContext& gpu, VkPipelineLayout layout, c
 
     VkPipelineRenderingCreateInfo rendering{};
     rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-    rendering.colorAttachmentCount = 1;
-    rendering.pColorAttachmentFormats = &color;
+    rendering.colorAttachmentCount = static_cast<std::uint32_t>(colors.size());
+    rendering.pColorAttachmentFormats = colors.data();
     rendering.depthAttachmentFormat = spec.depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_UNDEFINED;
     VkGraphicsPipelineCreateInfo pipeline{};
     pipeline.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
     pipeline.pNext = &rendering;
     pipeline.stageCount = static_cast<std::uint32_t>(stages.size());
     pipeline.pStages = stages.data();
-    pipeline.pVertexInputState = &input;
+    pipeline.pVertexInputState = customInput ? customInput : &input;
     pipeline.pInputAssemblyState = &assembly;
     pipeline.pViewportState = &viewport;
     pipeline.pRasterizationState = &raster;
@@ -106,29 +114,28 @@ VkPipeline graphicsPipeline(const VulkanContext& gpu, VkPipelineLayout layout, c
     return handle;
 }
 
-void beginGraphics(VkCommandBuffer commands, GpuImage& color, GpuImage* depth, const GraphicsSpec& spec) {
-    const auto colorAccess = spec.clear ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT :
-        VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-    imageBarrier(commands, color, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                 {VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, colorAccess});
-
-    VkRenderingAttachmentInfo target{};
-    target.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    target.imageView = color.view;
-    target.imageLayout = color.layout;
-    target.loadOp = spec.clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
-    target.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    if (spec.clear) {
-        const auto& rgba = *spec.clear;
-        target.clearValue.color = {{rgba[0], rgba[1], rgba[2], rgba[3]}};
+void beginGraphics(VkCommandBuffer commands, std::span<ImageResource* const> colors, GpuImage* depth,
+                   const GraphicsSpec& spec, VkExtent2D extent) {
+    std::vector<VkRenderingAttachmentInfo> targets;
+    targets.reserve(colors.size());
+    for (auto* resource : colors) {
+        auto& color = resource->images[resource->current];
+        VkRenderingAttachmentInfo target{};
+        target.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+        target.imageView = color.view;
+        target.imageLayout = color.layout;
+        target.loadOp = spec.clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+        target.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        if (spec.clear) {
+            const auto& rgba = *spec.clear;
+            target.clearValue.color = {{rgba[0], rgba[1], rgba[2], rgba[3]}};
+        }
+        targets.push_back(target);
     }
 
     VkRenderingAttachmentInfo z{};
     z.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     if (depth) {
-        imageBarrier(commands, *depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-            {VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT});
         z.imageView = depth->view;
         z.imageLayout = depth->layout;
         z.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
@@ -138,15 +145,14 @@ void beginGraphics(VkCommandBuffer commands, GpuImage& color, GpuImage* depth, c
 
     VkRenderingInfo info{};
     info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    info.renderArea.extent = color.extent;
+    info.renderArea.extent = extent;
     info.layerCount = 1;
-    info.colorAttachmentCount = 1;
-    info.pColorAttachments = &target;
+    info.colorAttachmentCount = static_cast<std::uint32_t>(targets.size());
+    info.pColorAttachments = targets.data();
     info.pDepthAttachment = depth ? &z : nullptr;
     vkCmdBeginRendering(commands, &info);
-    const VkViewport viewport{0, 0, static_cast<float>(color.extent.width),
-                             static_cast<float>(color.extent.height), 0, 1};
-    const VkRect2D scissor{{0, 0}, color.extent};
+    const VkViewport viewport{0, 0, static_cast<float>(extent.width), static_cast<float>(extent.height), 0, 1};
+    const VkRect2D scissor{{0, 0}, extent};
     vkCmdSetViewport(commands, 0, 1, &viewport);
     vkCmdSetScissor(commands, 0, 1, &scissor);
 }

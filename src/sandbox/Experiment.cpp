@@ -1,27 +1,55 @@
 #include "sandbox/Experiment.hpp"
+#include "core/Telemetry.hpp"
 #include <algorithm>
 
 namespace vsb {
 namespace {
-PassShaders compile(ShaderCompiler& compiler, const PassSpec& pass) {
+PassShaders compile(ShaderCompiler& compiler, const PassSpec& pass) try {
+    if (pass.render2D) {
+        const auto path = shaderPathFromUtf8(VSB_RENDER_2D_SHADER_DIR);
+        return {compiler.compile(path / "batch_2d.vert", ShaderStage::vertex),
+                &compiler.compile(path / "batch_2d.frag", ShaderStage::fragment)};
+    }
     if (!pass.graphics)
         return {compiler.compile(pass.shader)};
     return {compiler.compile(pass.graphics->vertex, ShaderStage::vertex),
             &compiler.compile(pass.graphics->fragment, ShaderStage::fragment)};
+} catch (ExperimentError& error) {
+    error.detail.pass = pass.name;
+    if (error.detail.code.empty()) error.detail.code = "shader_compile";
+    throw;
 }
 
 std::vector<std::string> passNames(const Manifest& manifest) {
     std::vector<std::string> names;
-    for (const auto& pass : manifest.passes)
-        names.push_back(pass.name);
+    for (const auto index : manifest.graph.order)
+        names.push_back(manifest.passes[index].name);
     return names;
 }
 }
 
 Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExtent2D extent, CameraConfig config,
-    TextureCache& cache, const Experiment* previous, bool forceAssets, SceneDocument* scene)
+    TextureCache& cache, const Experiment* previous, bool forceAssets, SceneDocument* scene, ShaderCompiler& compiler,
+    Telemetry* telemetry)
     : draw(gpu, extent), name(manifest.name), camera(config), profiler(gpu, passNames(manifest)),
-      resources_(gpu, manifest, draw, cache, previous ? &previous->resources_ : nullptr, forceAssets) {
+      resources_([&] {
+          const TelemetrySpan load(telemetry, "resource_load", manifest.name);
+          return GpuResources(gpu, manifest, draw, cache, previous ? &previous->resources_ : nullptr, forceAssets);
+      }()), graph_(manifest.graph) {
+    for (const auto index : graph_.order) {
+        const auto& spec = manifest.passes[index];
+        if (spec.render2D && spec.outputs.front() == "final")
+            hasPremultipliedOutput_ = true;
+    }
+    if (previous) {
+        for (const auto& [resource, buffer] : resources_.buffers) {
+            const auto old = previous->resources_.buffers.find(resource);
+            const auto state = previous->planner_.states.find({resource, 0});
+            if (old != previous->resources_.buffers.end() && old->second.handle == buffer.handle &&
+                state != previous->planner_.states.end())
+                planner_.states.emplace(state->first, state->second);
+        }
+    }
     std::uint32_t familyCount = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(gpu.physical, &familyCount, nullptr);
     std::vector<VkQueueFamilyProperties> families(familyCount);
@@ -30,13 +58,23 @@ Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExt
     if (!(family.queueFlags & VK_QUEUE_COMPUTE_BIT) && std::ranges::any_of(manifest.passes,
         [](const PassSpec& pass) { return !pass.graphics; }))
         throw std::runtime_error("The graphics queue does not support compute experiments");
-    if (scene)
+    if (scene) {
+        view2D = scene->camera2D;
+        const TelemetrySpan load(telemetry, "resource_load", "scene_meshes");
         scene_ = std::make_unique<SceneGpu>(gpu, manifest, *scene);
-    ShaderCompiler compiler;
+    }
+    if (scene)
+        for (const auto& id : scene->scene.orderedIds())
+            if (const auto sprite = scene->scene.entity(id).sprite2D)
+                prepareSprite(gpu, cache, *scene, *sprite, forceAssets);
     std::vector<ShaderLayout> layouts;
     std::map<VkDescriptorType, std::uint32_t> counts;
     for (const auto& spec : manifest.passes) {
         const auto shaders = compile(compiler, spec);
+        if (spec.render2D) {
+            layouts.emplace_back();
+            continue;
+        }
         auto reflected = reflectShader(shaders.first, spec);
         if (shaders.fragment)
             reflected = mergeLayouts(std::move(reflected), reflectShader(*shaders.fragment, spec), spec);
@@ -55,6 +93,7 @@ Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExt
         layouts.push_back(std::move(reflected));
 
         if (spec.graphics && !spec.graphics->sceneSource && !meshes_.contains(spec.graphics->mesh)) {
+            const TelemetrySpan load(telemetry, "resource_load", spec.graphics->mesh);
             const auto& path = manifest.meshes.at(spec.graphics->mesh);
             meshes_.emplace(spec.graphics->mesh, std::make_unique<GpuMesh>(gpu, loadMesh(path)));
         }
@@ -73,9 +112,18 @@ Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExt
     cleanup_.push([device = gpu.device, pool] { vkDestroyDescriptorPool(device, pool, nullptr); });
     for (std::size_t i = 0; i < manifest.passes.size(); ++i) {
         const auto& spec = manifest.passes[i];
-        const auto* mesh = spec.graphics && !spec.graphics->sceneSource ? meshes_.at(spec.graphics->mesh).get() : nullptr;
+        const auto* mesh = spec.graphics && !spec.render2D && !spec.graphics->sceneSource ?
+            meshes_.at(spec.graphics->mesh).get() : nullptr;
         passes.push_back(std::make_unique<ExperimentPass>(gpu, pool, manifest, spec, compile(compiler, spec),
-                                                         std::move(layouts[i]), resources_, extent, mesh, scene_.get()));
+            std::move(layouts[i]), resources_, extent, mesh, scene_.get(), scene));
+        if (passes.back()->depthImage().image)
+            executor_.depth.emplace(depthResource(spec), &passes.back()->depthImage());
+        for (auto& use : graph_.passes[i].uses) {
+            for (const auto& binding : passes.back()->bindings()) {
+                if (binding.resource == use.resource && binding.alternate == use.alternate)
+                    use.stages = binding.stages;
+            }
+        }
     }
 
 }
@@ -83,7 +131,7 @@ Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExt
 void Experiment::record(std::size_t slot, VkCommandBuffer commands, float delta, bool headless, bool advance) {
     const bool initialize = !rendered_ || explicitReset_;
     if (initialize) {
-        resources_.reset(commands, explicitReset_);
+        resources_.reset(commands, explicitReset_, graph_, planner_, executor_);
         explicitReset_ = false;
     }
     if (scene_)
@@ -93,15 +141,36 @@ void Experiment::record(std::size_t slot, VkCommandBuffer commands, float delta,
         recordedFrame_ = static_cast<std::uint32_t>(simulationFrame_);
         recordedTime_ = headless ? static_cast<float>(simulationFrame_) * delta : time_;
     }
-    for (std::size_t i = 0; i < passes.size(); ++i) {
+    for (std::size_t position = 0; position < graph_.order.size(); ++position) {
+        const auto i = graph_.order[position];
         const auto& pass = passes[i];
         // Initialize new resources once. Subsequent paused redraws read the existing simulation state.
         if (!initialize && (pass->once || (!advance && pass->writesSimulationState())))
             continue;
-        profiler.beginPass(slot, commands, i);
-        pass->record(commands, camera, recordedTime_, advance ? delta : 0.0f, recordedFrame_);
+        const bool labelPass = vkCmdBeginDebugUtilsLabelEXT && vkCmdEndDebugUtilsLabelEXT;
+        if (labelPass) {
+            VkDebugUtilsLabelEXT label{};
+            label.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT;
+            label.pLabelName = pass->name.c_str();
+            vkCmdBeginDebugUtilsLabelEXT(commands, &label);
+        }
+        profiler.beginPass(slot, commands, position);
+        const auto& uses = graph_.passes[i].uses;
+        executor_.apply(commands, planner_.before(graph_, uses), resources_);
+        pass->record(commands, camera, view2D, recordedTime_, advance ? delta : 0.0f, recordedFrame_);
+        for (const auto& use : uses)
+            if (use.resource == "final" && (use.use == rg::Use::color_write || use.use == rg::Use::storage_write))
+                premultipliedOutput_ = graph_.passes[i].type == "render_2d";
+        planner_.finish(uses);
+        for (const auto& use : uses)
+            if (use.alternate)
+                resources_.images.at(use.resource).current = planner_.current.at(use.resource);
         profiler.endPass(slot, commands);
+        if (labelPass)
+            vkCmdEndDebugUtilsLabelEXT(commands);
     }
+    invalidated_ = false;
+    recordedView_ = view2D;
     rendered_ = true;
     recordedCamera_ = camera.state();
     if (advance) {
@@ -110,18 +179,37 @@ void Experiment::record(std::size_t slot, VkCommandBuffer commands, float delta,
     }
 }
 
-void Experiment::prepareSample(VkCommandBuffer commands) {
-    auto& image = resources_.finalImage();
-    if (image.layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-        imageBarrier(commands, image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-            {VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
+const GpuImage& Experiment::target(const std::string& targetId) const {
+    if (const auto it = executor_.depth.find(targetId); it != executor_.depth.end())
+        return *it->second;
+    const auto& resource = resources_.images.at(targetId);
+    return resource.images.at(resource.current);
+}
+
+const GpuImage& Experiment::prepareSample(VkCommandBuffer commands, const std::string& targetId) {
+    const auto& image = target(targetId);
+    if (targetId != "final" && (!image.inspectable || image.layout == VK_IMAGE_LAYOUT_UNDEFINED))
+        return prepareSample(commands);
+    const rg::UseOf use{targetId, rg::Use::sampled_read, rg::fragment};
+    executor_.apply(commands, planner_.before(graph_, {&use, 1}), resources_);
+    return image;
 }
 
 void Experiment::prepareReadback(VkCommandBuffer commands) {
-    auto& image = resources_.finalImage();
-    if (image.layout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
-        imageBarrier(commands, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            {VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT});
+    const rg::UseOf use{"final", rg::Use::transfer_src};
+    executor_.apply(commands, planner_.before(graph_, {&use, 1}), resources_);
+}
+
+std::vector<std::vector<rg::Barrier>> Experiment::referenceBarriers() const {
+    rg::Planner snapshot;
+    std::vector<std::vector<rg::Barrier>> result;
+    result.push_back(snapshot.before(graph_, resources_.initialUses(true)));
+    for (const auto i : graph_.order) {
+        const auto& uses = graph_.passes[i].uses;
+        result.push_back(snapshot.before(graph_, uses));
+        snapshot.finish(uses);
+    }
+    return result;
 }
 
 void Experiment::preserve(const Experiment& previous) {

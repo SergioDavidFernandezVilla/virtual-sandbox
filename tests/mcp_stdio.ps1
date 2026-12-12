@@ -58,7 +58,7 @@ try {
         $replies[1].serverInfo.name -ne 'virtualSandbox' -or $replies[1].serverInfo.version -ne '0.4.0' -or
         $replies[9].Count -ne 0) { throw 'Invalid handshake, notification handling or ping' }
 
-    $expected = 'get_gpu_timings,get_state,load_experiment,reload_experiment,scene_command,set_camera,set_params,step_and_capture'
+    $expected = 'cancel_job,get_gpu_timings,get_job,get_render_graph,get_session_metrics,get_state,load_experiment,reload_experiment,scene_command,set_camera,set_params,set_session_context,start_render_job,step_and_capture'
     $actual = (@($replies[2].tools.name) | Sort-Object) -join ','
     if ($actual -ne $expected) { throw "Unexpected tools: $actual" }
     $results = @{}

@@ -14,6 +14,7 @@ public:
     void draw(Experiment* experiment, const ContentBrowserPanel& browser, SceneEditor& scene, bool& visible);
 
 private:
+    void spriteInspector(SceneEditor&, SceneEntity&);
     void inspectEntity(SceneEditor& editor);
     void meshInspector(SceneEditor& editor, SceneEntity& entity);
     HierarchyPanel hierarchy_;

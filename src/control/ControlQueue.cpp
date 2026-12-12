@@ -1,9 +1,16 @@
 #include "control/ControlQueue.hpp"
+#include "core/Telemetry.hpp"
 
 namespace vsb {
-std::future<ControlReply> ControlQueue::submit(ControlRequest request) {
+ControlQueue::ControlQueue(Telemetry* telemetry)
+    : counters_(telemetry ? nullptr : std::make_unique<Telemetry>()),
+      telemetry_(telemetry ? telemetry : counters_.get()) {}
+ControlQueue::~ControlQueue() = default;
+
+std::future<ControlReply> ControlQueue::submit(ControlRequest request, RequestContext context) {
     auto command = std::make_unique<ControlCommand>();
     command->request = std::move(request);
+    command->context = std::move(context);
     auto response = command->response.get_future();
     {
         const std::scoped_lock lock(mutex_);

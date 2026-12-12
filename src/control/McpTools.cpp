@@ -17,9 +17,21 @@ json tools() {
 {"name":"set_params","description":"Update reflected parameters in one pass.","inputSchema":{"type":"object","properties":{"pass":{"type":"string"},"values":{"type":"object","additionalProperties":{"anyOf":[{"type":"boolean"},{"type":"number"},{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":4}]}}},"required":["pass","values"],"additionalProperties":false}},
 {"name":"set_camera","description":"Update the camera pose, FOV or mode.","inputSchema":{"type":"object","properties":{"pos":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"target":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"fov":{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":180},"mode":{"enum":["orbit","free"]}},"additionalProperties":false}},
 {"name":"step_and_capture","description":"Step frames and optionally save a PNG.","inputSchema":{"type":"object","properties":{"frames":{"type":"integer","minimum":1,"maximum":4294967295,"default":1},"out":{"type":"string"},"reset_sim":{"type":"boolean","default":false}},"additionalProperties":false}},
-{"name":"get_gpu_timings","description":"Read the latest GPU frame and 30-frame averages.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}}
+{"name":"get_gpu_timings","description":"Read the latest GPU frame and 30-frame averages.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+{"name":"get_render_graph","description":"Read the compiled initial-frame pass order, resources and barrier counts. Request verbose for barrier details.","inputSchema":{"type":"object","properties":{"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":32,"default":8},"barrier_offset":{"type":"integer","minimum":0}},"additionalProperties":false}},
+{"name":"start_render_job","description":"Queue a nonblocking render or parameter sweep.","inputSchema":{"type":"object","properties":{"frames":{"type":"integer","minimum":1,"maximum":4294967295},"out":{"type":"string"},"reset_sim":{"type":"boolean"},"sweep":{"type":"array","minItems":1,"maxItems":128,"items":{"type":"object","properties":{"pass":{"type":"string"},"values":{"type":"object"},"frames":{"type":"integer","minimum":1}},"required":["pass","values","frames"],"additionalProperties":false}}},"additionalProperties":false}},
+{"name":"get_job","description":"Read render job progress or its final result.","inputSchema":{"type":"object","properties":{"job_id":{"type":"string"}},"required":["job_id"],"additionalProperties":false}},
+{"name":"cancel_job","description":"Cancel a render job at a frame boundary.","inputSchema":{"type":"object","properties":{"job_id":{"type":"string"}},"required":["job_id"],"additionalProperties":false}},
+{"name":"get_session_metrics","description":"Read session telemetry aggregates and the JSONL path.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+{"name":"set_session_context","description":"Set or clear optional model identifiers on this connection.","inputSchema":{"type":"object","properties":{"session_id":{"type":"string"},"model_id":{"type":"string"},"task_id":{"type":"string"}},"additionalProperties":false}}
 ])");
         list.push_back(sceneTool());
+        for (auto& tool : list) {
+            auto& properties = tool["inputSchema"]["properties"];
+            properties["verbose"] = {{"type", "boolean"}, {"default", false}};
+            if (tool["name"] == "get_state")
+                properties.update(json::parse(R"({"revision":{"type":"boolean"},"since_revision":{"type":"string"},"sections":{"type":"array","items":{"enum":["params","scene","camera","assets","project"]}},"passes":{"type":"array","items":{"type":"string"}},"entities":{"type":"array","items":{"type":"string"}}})"));
+        }
         return list;
     }();
     return schemas;
@@ -85,93 +97,55 @@ ParamValue parameter(const json& value) {
     return {};
 }
 
-json paramJson(const ParamValue& value) {
-    return std::visit([](const auto& item) -> json {
-        if constexpr (std::is_same_v<std::decay_t<decltype(item)>, std::monostate>)
-            return nullptr;
-        else
-            return item;
-    }, value);
+bool flag(const json& arguments, const char* name) {
+    const auto field = arguments.find(name);
+    if (field == arguments.end()) return false;
+    if (!field->is_boolean()) invalid(std::string("Expected a boolean for ") + name);
+    return field->get<bool>();
 }
 
-json cameraJson(const CameraState& camera) {
-    return {{"mode", camera.mode}, {"pos", camera.pos}, {"target", camera.target}, {"fov", camera.fov}};
+std::uint32_t frameCount(const json& field) {
+    if (!field.is_number_integer() || field < 1 || field > std::numeric_limits<std::uint32_t>::max())
+        invalid("Expected a positive 32-bit integer for frames");
+    return field.get<std::uint32_t>();
 }
 
-double ms(double value) {
-    return std::round(value * 1e6) / 1e6;
+std::uint32_t boundedInteger(const json& arguments, const char* name, std::uint32_t fallback,
+                             std::uint32_t minimum, std::uint32_t maximum) {
+    const auto field = arguments.find(name);
+    if (field == arguments.end())
+        return fallback;
+    if (!field->is_number_integer() || *field < minimum || *field > maximum)
+        invalid(std::string("Integer out of range for ") + name);
+    return field->get<std::uint32_t>();
 }
 
-json gpuJson(const GpuFrameTime& timing) {
-    auto passes = json::array();
-    for (const auto& pass : timing.passes)
-        passes.push_back({{"name", pass.name}, {"ms", ms(pass.ms)}});
-    return {{"total", ms(timing.total)}, {"passes", std::move(passes)}};
+SetParams params(const json& arguments) {
+    SetParams result{string(arguments, "pass"), {}};
+    const auto values = arguments.find("values");
+    if (values == arguments.end() || !values->is_object()) invalid("Expected an object for values");
+    for (auto it = values->begin(); it != values->end(); ++it)
+        result.values.emplace(it.key(), parameter(it.value()));
+    return result;
 }
 
-struct Encoded {
-    json operator()(const ControlError& value) const {
-        return {{"status", "error"}, {"message", value.message}};
+std::vector<std::string> list(const json& arguments, const char* field) {
+    if (!arguments.contains(field)) return {};
+    const auto& values = arguments[field];
+    if (!values.is_array() || values.size() > 128) invalid(std::string("Invalid list for ") + field);
+    std::vector<std::string> output;
+    for (const auto& value : values) {
+        if (!value.is_string() || value.get_ref<const std::string&>().empty() ||
+            value.get_ref<const std::string&>().size() > 128)
+            invalid(std::string("Expected string entries for ") + field);
+        output.push_back(value.get<std::string>());
     }
-    json operator()(const LoadResult& value) const {
-        auto errors = json::array();
-        for (const auto& error : value.errors)
-            errors.push_back({{"file", error.file}, {"line", error.line}, {"message", error.message}});
-        return {{"status", value.ok ? "ok" : "error"}, {"experiment", value.experiment},
-                {"passes", value.passes}, {"shader_errors", std::move(errors)}};
-    }
-    json operator()(const SceneState& value) const {
-        auto passes = json::array();
-        for (const auto& pass : value.passes) {
-            auto params = json::array();
-            for (const auto& param : pass.params)
-                params.push_back({{"name", param.name}, {"type", param.type}, {"value", paramJson(param.value)}});
-            passes.push_back({{"name", pass.name}, {"params", std::move(params)}});
-        }
-        auto textures = json::array();
-        for (const auto& texture : value.textures)
-            textures.push_back({{"name", texture.name}, {"size", texture.size}, {"format", texture.format},
-                                {"mipmaps", texture.mipmaps}});
-        auto buffers = json::array();
-        for (const auto& buffer : value.buffers) {
-            json item{{"name", buffer.name}, {"count", buffer.count}, {"stride", buffer.stride}};
-            if (!buffer.source.empty())
-                item["source"] = buffer.source;
-            buffers.push_back(std::move(item));
-        }
-        json result{{"experiment", value.experiment}, {"resolution", value.resolution}, {"frame", value.frame},
-                    {"camera", value.camera ? cameraJson(*value.camera) : json(nullptr)}, {"passes", std::move(passes)},
-                    {"textures", std::move(textures)}, {"buffers", std::move(buffers)}};
-        if (value.scene)
-            result["scene"] = sceneJson(*value.scene);
-        result["project"] = value.project ? json{{"name", value.project->name}, {"root", value.project->root}} : json(nullptr);
-        if (!value.errors.empty()) {
-            auto& errors = result["shader_errors"] = json::array();
-            for (const auto& error : value.errors)
-                errors.push_back({{"file", error.file}, {"line", error.line}, {"message", error.message}});
-        }
-        return result;
-    }
-    json operator()(const SceneCommandResult& value) const {
-        return {{"status", "ok"}, {"dirty", value.dirty}, {"undo_depth", value.undoDepth},
-                {"redo_depth", value.redoDepth}, {"created", value.created}};
-    }
-    json operator()(const ParamsResult& value) const {
-        return {{"applied", value.applied}, {"invalid", value.invalid}};
-    }
-    json operator()(const CameraState& value) const {
-        return cameraJson(value);
-    }
-    json operator()(const CaptureResult& value) const {
-        return {{"status", value.validationErrors.empty() ? "ok" : "error"}, {"frame", value.frame},
-                {"out", value.out ? json(*value.out) : json(nullptr)}, {"gpu_ms", gpuJson(value.gpuMs)},
-                {"validation_errors", value.validationErrors}};
-    }
-    json operator()(const TimingResult& value) const {
-        return {{"last", gpuJson(value.gpu.last)}, {"avg_30", gpuJson(value.gpu.average)},
-                {"samples", value.gpu.samples}, {"validation_errors", value.validationErrors}};
-    }
-};
+    std::ranges::sort(output);
+    output.erase(std::unique(output.begin(), output.end()), output.end());
+    return output;
+}
+
+
 }
 
 ControlRequest decode(std::string_view name, const json& arguments) {
@@ -189,11 +163,19 @@ ControlRequest decode(std::string_view name, const json& arguments) {
         return ReloadExperiment{assets != arguments.end() && assets->get<bool>()};
     }
     if (name == "get_state") {
-        keys(arguments, {"include_scene"});
-        const auto scene = arguments.find("include_scene");
-        if (scene != arguments.end() && !scene->is_boolean())
-            invalid("Expected a boolean for include_scene");
-        return GetState{scene != arguments.end() && scene->get<bool>()};
+        keys(arguments, {"include_scene", "revision", "since_revision", "sections", "passes", "entities"});
+        GetState result;
+        result.includeScene = flag(arguments, "include_scene");
+        result.revision = flag(arguments, "revision");
+        if (arguments.contains("since_revision")) result.since = string(arguments, "since_revision");
+        result.sections = list(arguments, "sections");
+        result.passes = list(arguments, "passes");
+        result.entities = list(arguments, "entities");
+        for (const auto& section : result.sections)
+            if (section != "params" && section != "scene" && section != "camera" && section != "assets" && section != "project")
+                invalid("Unknown state section");
+        result.includeScene |= !result.entities.empty() || std::ranges::find(result.sections, "scene") != result.sections.end();
+        return result;
     }
     if (name == "scene_command")
         return decodeSceneCommand(arguments);
@@ -201,15 +183,16 @@ ControlRequest decode(std::string_view name, const json& arguments) {
         keys(arguments, {});
         return GetGpuTimings{};
     }
+    if (name == "get_render_graph") {
+        keys(arguments, {"offset", "limit", "barrier_offset", "verbose"});
+        constexpr auto max = std::numeric_limits<std::uint32_t>::max();
+        return GetRenderGraph{boundedInteger(arguments, "offset", 0, 0, max),
+            boundedInteger(arguments, "limit", 8, 1, 32),
+            boundedInteger(arguments, "barrier_offset", 0, 0, max), flag(arguments, "verbose")};
+    }
     if (name == "set_params") {
         keys(arguments, {"pass", "values"});
-        SetParams result{string(arguments, "pass"), {}};
-        const auto values = arguments.find("values");
-        if (values == arguments.end() || !values->is_object())
-            invalid("Expected an object for values");
-        for (auto it = values->begin(); it != values->end(); ++it)
-            result.values.emplace(it.key(), parameter(it.value()));
-        return result;
+        return params(arguments);
     }
     if (name == "set_camera") {
         keys(arguments, {"pos", "target", "fov", "mode"});
@@ -227,43 +210,53 @@ ControlRequest decode(std::string_view name, const json& arguments) {
         }
         return result;
     }
-    if (name == "step_and_capture") {
-        keys(arguments, {"frames", "out", "reset_sim"});
+    if (name == "step_and_capture" || name == "start_render_job") {
+        if (name == "step_and_capture") keys(arguments, {"frames", "out", "reset_sim"});
+        else keys(arguments, {"frames", "out", "reset_sim", "sweep"});
         StepAndCapture result;
-        if (const auto frames = arguments.find("frames"); frames != arguments.end()) {
-            if (!frames->is_number_integer() || *frames < 1 ||
-                *frames > std::numeric_limits<std::uint32_t>::max())
-                invalid("Expected a positive 32-bit integer for frames");
-            result.frames = frames->get<std::uint32_t>();
-        }
+        if (arguments.contains("frames")) result.frames = frameCount(arguments["frames"]);
         if (arguments.contains("out"))
             result.out = string(arguments, "out");
-        if (const auto reset = arguments.find("reset_sim"); reset != arguments.end()) {
-            if (!reset->is_boolean())
-                invalid("Expected a boolean for reset_sim");
-            result.resetSim = reset->get<bool>();
+        result.resetSim = flag(arguments, "reset_sim");
+        if (name == "step_and_capture") return result;
+        StartRenderJob job{std::move(result), {}};
+        if (const auto sweep = arguments.find("sweep"); sweep != arguments.end()) {
+            if (arguments.contains("frames") || !sweep->is_array() || sweep->empty() || sweep->size() > 128)
+                invalid("Expected 1–128 sweep steps in place of frames");
+            std::uint64_t total = 0;
+            for (const auto& step : *sweep) {
+                if (!step.is_object() || !step.contains("frames")) invalid("Sweep steps require frames");
+                keys(step, {"pass", "values", "frames"});
+                const auto frames = frameCount(step["frames"]);
+                total += frames;
+                if (total > std::numeric_limits<std::uint32_t>::max()) invalid("Sweep frame count is too large");
+                job.sweep.push_back({params(step), frames});
+            }
+            job.capture.frames = static_cast<std::uint32_t>(total);
         }
-        return result;
+        return job;
+    }
+    if (name == "get_job" || name == "cancel_job") {
+        keys(arguments, {"job_id"});
+        const auto id = string(arguments, "job_id");
+        if (name == "get_job") return GetJob{id};
+        return CancelJob{id};
+    }
+    if (name == "get_session_metrics") {
+        keys(arguments, {});
+        return GetSessionMetrics{};
+    }
+    if (name == "set_session_context") {
+        keys(arguments, {"session_id", "model_id", "task_id"});
+        const auto id = [&](const char* key) {
+            if (!arguments.contains(key)) return std::string{};
+            auto value = string(arguments, key);
+            if (value.size() > 128) invalid("Context IDs must fit within 128 UTF-8 bytes");
+            return value;
+        };
+        return SessionContext{id("session_id"), id("model_id"), id("task_id")};
     }
     invalid("Unknown tool");
 }
 
-json encode(const ControlReply& response) {
-    const auto inner = std::visit(Encoded{}, response);
-    const bool error = std::visit([](const auto& value) {
-        using Type = std::decay_t<decltype(value)>;
-        if constexpr (std::is_same_v<Type, ControlError>)
-            return true;
-        else if constexpr (std::is_same_v<Type, LoadResult>)
-            return !value.ok;
-        else if constexpr (std::is_same_v<Type, CaptureResult>)
-            return !value.validationErrors.empty();
-        else if constexpr (std::is_same_v<Type, ParamsResult>)
-            return !value.invalid.empty();
-        else
-            return false;
-    }, response);
-    return {{"content", json::array({{{"type", "text"}, {"text", inner.dump(-1, ' ', false,
-            json::error_handler_t::replace)}}})}, {"isError", error}};
-}
 }

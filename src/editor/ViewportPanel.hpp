@@ -20,13 +20,16 @@ private:
     bool sizeSent_ = false;
     Gesture gesture_ = Gesture::none;
     int gestureButton_ = -1;
-    int gizmoMode_ = 1;
+    bool snap_ = false;
+    float increments_[3]{1.f, 15.f, .1f};
+    glm::vec2 press_{};
     bool local_ = true;
     bool hadGizmoPreview_ = false;
     std::string gizmoEntity_;
     bool gizmo(SceneEditor& editor, Experiment& experiment, ImGuiViewportRect rect, bool canStart);
     void sceneToolbar(SceneEditor& editor, bool compact);
-    void sceneShortcuts(SceneEditor& editor);
+    bool toolbar(Experiment&, SceneEditor&, ViewportState&, std::optional<EditorAction>&, float);
+    void overlay(Experiment&, SceneEditor&, ImGuiViewportRect);
     void imageInput(Experiment& experiment, SceneEditor& editor, ImGuiViewportRect rect, float delta);
     void clearGesture();
 };

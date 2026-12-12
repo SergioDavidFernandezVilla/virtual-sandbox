@@ -1,5 +1,6 @@
 #include "editor/AssetOps.hpp"
 #include "editor/ProjectManager.hpp"
+#include "TestDirectory.hpp"
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -22,23 +23,13 @@ std::string readSkill(const fs::path& root) {
     return {std::istreambuf_iterator<char>(input), {}};
 }
 
-struct TestDirectory {
-    const fs::path path = fs::current_path() / ("vsb_editor_" + std::to_string(
-        std::chrono::high_resolution_clock::now().time_since_epoch().count()));
-    TestDirectory() { check(fs::create_directory(path), "Create temporary test directory"); }
-    ~TestDirectory() {
-        std::error_code ignored;
-        fs::remove_all(path, ignored);
-    }
-};
-
 void testProjects(const fs::path& path) {
     const auto configDir = path / "custom-config";
     const ProjectManager manager(configDir);
     for (const auto& type : projectTemplates) {
         const auto root = path / type.id;
         const auto project = ProjectManager::create(root, "Demo Project", type.type);
-        check(project.root == fs::weakly_canonical(root), "Project root must be canonical");
+        check(project.root == fs::canonical(root), "Project root must be canonical");
         check(fs::is_regular_file(root / "project.vsb.toml"), "Missing project manifest");
         check(fs::is_regular_file(project.defaultExperiment), "Missing default experiment");
         for (const auto* required : {".vsb", "experiments/main", "assets/textures", "assets/meshes",
@@ -86,12 +77,16 @@ default_experiment = "../gpu_sim/experiments/main/experiment.toml"
     }
     updated = manager.recent();
     check(updated.size() == 12 && updated.front().root.filename() == "recent-13", "Limit recents to twelve");
+    const auto nested = path / "new parent" / "nested project";
+    const auto nestedProject = ProjectManager::create(nested, "Nested Project", ProjectTemplate::blank_compute);
+    check(nestedProject.root == fs::canonical(nested), "Create project under a new parent with spaces");
 }
 
 void testAssets(const fs::path& path) {
     const auto root = path / "assets-project";
     fs::create_directories(root / ".git/hooks");
     check(bool(AssetOps::create_folder(root, {}, "materials")), "Create folder");
+    check(bool(AssetOps::resolve(root, "materials/missing asset.comp")), "Resolve a new asset without opening it");
     const auto initialSkill = readSkill(root);
     check(initialSkill.find("materials/") != std::string::npos, "Add folder to architecture skill");
     check(initialSkill.find(".git/") == std::string::npos, "Exclude .git from architecture skill");
@@ -155,10 +150,15 @@ void testAssets(const fs::path& path) {
 
 int main() {
     try {
-        const TestDirectory temporary;
+        test::TestDirectory temporary("vsb editor");
         testProjects(temporary.path);
         testAssets(temporary.path);
+        temporary.cleanup();
         std::cout << "ProjectManager and AssetOps checks passed\n";
+    } catch (const fs::filesystem_error& error) {
+        std::cerr << error.what() << " [" << error.code().category().name() << ':' << error.code().value()
+                  << "] path=" << error.path1() << '\n';
+        return 1;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

@@ -1,0 +1,28 @@
+[scene]
+name = "mrt_smoke"
+resolution = [64, 64]
+
+[resources]
+hdr_color = { format = "rgba16f" }
+ldr_color = { format = "rgba8" }
+
+[meshes]
+cube = { path = "../gltf_viewer/cube.gltf" }
+
+[[pass]]
+name = "write_targets"
+type = "graphics"
+vertex = "mesh.vert"
+fragment = "targets.frag"
+mesh = "cube"
+depth = false
+cull = "none"
+clear_color = [0.0, 0.0, 0.0, 1.0]
+outputs = ["hdr_color", "ldr_color"]
+
+[[pass]]
+name = "combine_targets"
+type = "compute"
+shader = "combine.comp"
+inputs = ["hdr_color", "ldr_color"]
+outputs = ["final"]

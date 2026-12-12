@@ -200,6 +200,19 @@ json sceneJson(const EcsState& scene) {
             {"pos", vectorJson(e.transform.position)}, {"rot", vectorJson(e.transform.rotation_deg)},
             {"scale", vectorJson(e.transform.scale)}, {"world_pos", vectorJson(item.worldPosition)},
             {"mesh", e.mesh ? e.mesh->mesh : ""}});
+        if (e.light)
+            entities.back()["light"] = {{"intensity",e.light->intensity}, {"range",e.light->range},
+                                        {"color",vectorJson(e.light->color)}};
+        if (const auto& sprite = e.sprite2D)
+            entities.back()["sprite2d"] = {{"kind", shapeNames2D[static_cast<unsigned>(sprite->kind)]},
+                {"size", {sprite->size.x, sprite->size.y}},
+                {"color", {sprite->color.r, sprite->color.g, sprite->color.b, sprite->color.a}},
+                {"uv", {sprite->uv.x, sprite->uv.y, sprite->uv.z, sprite->uv.w}},
+                {"texture", sprite->texture}, {"layer", sprite->layer},
+                {"z_order", sprite->zOrder}, {"visible", sprite->visible}, {"radius", sprite->radius},
+                {"thickness", sprite->thickness}, {"end", {sprite->end.x, sprite->end.y}}};
+        if (e.sprite2D && !e.sprite2D->textureFile.empty())
+            entities.back()["sprite2d"]["texture_file"] = e.sprite2D->textureFile;
     }
     return {{"path", scene.path}, {"dirty", scene.dirty}, {"undo_depth", scene.undoDepth},
             {"redo_depth", scene.redoDepth}, {"entities", std::move(entities)}};

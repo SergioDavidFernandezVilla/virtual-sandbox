@@ -107,7 +107,13 @@ void EditorApp::handle(SandboxRuntime& runtime, const EditorAction& action) {
         break;
     }
     case EditorActionKind::loadExperiment:
-        runtime.load(action.path);
+        // Resolve again after any unsaved-changes decision. The entry may have been replaced.
+        if (!action.assetRoot.empty())
+            runtime.load(checkedAsset(action.assetRoot, action.path));
+        else if (project_)
+            runtime.load(checkedAsset(project_->root, action.path.lexically_relative(project_->root)));
+        else
+            runtime.load(action.path);
         break;
     case EditorActionKind::reload:
         runtime.reload(true);
@@ -133,7 +139,14 @@ void EditorApp::suspendViewport(SandboxRuntime& runtime) {
 
 void EditorApp::update(SandboxRuntime& runtime) {
     auto action = std::exchange(action_, {});
+    const auto command = std::exchange(viewport().request, Transport::none);
     try {
+        if (runtime.playback().active() && action && action->kind == EditorActionKind::exit)
+            workspace_.transport(runtime, Transport::stop);
+        else if (!pendingLeave_ && !action && command != Transport::none)
+            workspace_.transport(runtime, command);
+        if (runtime.playback().active() && action && action->kind != EditorActionKind::capture)
+            throw std::logic_error("Stop Play before replacing or reloading the experiment");
         if (pendingLeave_) {
             const auto decision = std::exchange(leaveDecision_, {});
             if (!decision)
@@ -205,11 +218,11 @@ void EditorApp::drawUnsaved(SandboxRuntime& runtime) {
     ImGui::EndPopup();
 }
 
-void EditorApp::draw(SandboxRuntime& runtime, const TcpStatus* listener, bool mcp, std::uint64_t texture, float delta) {
+void EditorApp::draw(SandboxRuntime& runtime, const TcpStatus* listener, bool mcp, std::uint64_t texture, ThumbnailSource& previews, float delta) {
     if (pendingLeave_)
         drawUnsaved(runtime);
     if (inWorkspace_)
-        workspace_.draw(project_ ? &*project_ : nullptr, runtime, report_, listener, mcp, texture, delta, action_);
+        workspace_.draw(project_ ? &*project_ : nullptr, runtime, report_, listener, mcp, texture, previews, delta, action_);
     else {
         viewport().renderedImage = false;
         hub_.draw(window_, manager_, listener, mcp, action_);

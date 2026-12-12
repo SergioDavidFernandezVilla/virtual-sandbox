@@ -1,7 +1,9 @@
 #include "sandbox/ShaderCompiler.hpp"
+#include "core/Telemetry.hpp"
 #include <SDL3/SDL.h>
 #include <charconv>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <random>
 #include <regex>
@@ -68,7 +70,7 @@ ShaderError compilerError(const std::filesystem::path& shader, const std::string
     return result;
 }
 
-void runCompiler(const std::filesystem::path& shader, const std::vector<std::string>& arguments) {
+std::optional<ShaderError> runCompiler(const std::filesystem::path& shader, const std::vector<std::string>& arguments) {
     std::vector<const char*> argv;
     for (const auto& argument : arguments)
         argv.push_back(argument.c_str());
@@ -93,36 +95,75 @@ void runCompiler(const std::filesystem::path& shader, const std::vector<std::str
     std::unique_ptr<void, decltype(&SDL_free)> output(SDL_ReadProcess(process.get(), &length, &result), SDL_free);
     if (!output)
         throw ExperimentError({displayPath(shader), 0, "Cannot read compiler result: " + std::string(SDL_GetError())});
-    if (result != 0)
-        throw ExperimentError(compilerError(shader, {static_cast<const char*>(output.get()), length}));
+    if (result != 0) {
+        const std::string_view detail(static_cast<const char*>(output.get()), length);
+        auto error = compilerError(shader, std::string(detail));
+        error.code = "shader_compile";
+        error.detail = detail.substr(0, 8192);
+        return error;
+    }
+    return {};
 }
 }
 
-ShaderCompiler::ShaderCompiler() {
+ShaderCompiler::ShaderCompiler(const CompiledShaders* previous, const ShaderPaths& changed, Telemetry* telemetry)
+    : previous_(previous), telemetry_(telemetry) {
+    if (previous_) {
+        for (const auto& path : changed) {
+            const auto dependents = previous_->dependents.find(path);
+            if (dependents == previous_->dependents.end()) {
+                previous_ = nullptr;
+                break;
+            }
+            dirty_.insert(dependents->second.begin(), dependents->second.end());
+        }
+    }
+}
+
+namespace {
+std::filesystem::path makeCacheDirectory() {
     const auto root = std::filesystem::temp_directory_path();
     std::random_device random;
     for (int attempt = 0; attempt < 8; ++attempt) {
         auto path = root / ("vsb-shaders-" + std::to_string(random()) + "-" + std::to_string(random()));
-        if (std::filesystem::create_directory(path)) {
-            directory_ = std::move(path);
-            return;
-        }
+        if (std::filesystem::create_directory(path))
+            return path;
     }
     throw std::runtime_error("Cannot create temporary shader cache");
+}
 }
 
 ShaderCompiler::~ShaderCompiler() {
     std::error_code error;
-    std::filesystem::remove_all(directory_, error);
+    if (!directory_.empty())
+        std::filesystem::remove_all(directory_, error);
 }
 
-const ShaderBinary& ShaderCompiler::compile(const std::filesystem::path& shader, ShaderStage stage) {
-    const auto key = std::pair{shader, stage};
-    if (const auto found = binaries_.find(key); found != binaries_.end())
-        return found->second;
+const ShaderBinary& ShaderCompiler::remember(const ShaderKey& key, std::shared_ptr<const ShaderBinary> binary) {
+    for (const auto& path : binary->dependencies)
+        compiled_.dependents[path].insert(key);
+    return *compiled_.binaries.emplace(key, std::move(binary)).first->second;
+}
+
+const ShaderBinary& ShaderCompiler::compile(const std::filesystem::path& source, ShaderStage stage) {
+    const auto shader = shaderDependencyPath(source);
+    const ShaderKey key{shader, stage};
+    if (const auto found = compiled_.binaries.find(key); found != compiled_.binaries.end())
+        return *found->second;
+    if (previous_ && !dirty_.contains(key)) {
+        const auto found = previous_->binaries.find(key);
+        if (found != previous_->binaries.end())
+            return remember(key, found->second);
+    }
+    const auto name = displayPath(shader.filename());
+    const TelemetrySpan compileTime(telemetry_, "shader_compile", name);
     if (!std::filesystem::is_regular_file(shader))
         throw ExperimentError({displayPath(shader), 0, "Shader file does not exist"});
-    const auto output = directory_ / (std::to_string(binaries_.size()) + ".spv");
+    if (directory_.empty())
+        directory_ = makeCacheDirectory();
+    const auto output = directory_ / (std::to_string(compiled_.binaries.size()) + ".spv");
+    auto depfile = output;
+    depfile.replace_extension(".d");
     const bool slang = shader.extension() == ".slang";
     const char* stageName = stage == ShaderStage::vertex ? "vertex" :
                             stage == ShaderStage::fragment ? "fragment" : "compute";
@@ -134,12 +175,26 @@ const ShaderBinary& ShaderCompiler::compile(const std::filesystem::path& shader,
     if (slang)
         arguments.insert(arguments.end(), {"-target", "spirv", "-profile", "spirv_1_5",
             "-emit-spirv-directly", "-entry", slangEntry, "-stage", stageName,
-            "-fvk-use-entrypoint-name", "-matrix-layout-column-major"});
+            "-fvk-use-entrypoint-name", "-matrix-layout-column-major", "-depfile", displayPath(depfile)});
     else
         arguments.insert(arguments.end(), {"--target-env=vulkan1.3", "--target-spv=spv1.5",
-                                            std::string("-fshader-stage=") + stageName});
+            std::string("-fshader-stage=") + stageName, "-MD", "-MF", displayPath(depfile), "-MT", "vsb"});
     arguments.insert(arguments.end(), {"-o", displayPath(output)});
-    runCompiler(shader, arguments);
+    const auto error = runCompiler(shader, arguments);
+    std::ifstream deps(depfile, std::ios::binary);
+    const std::string contents{std::istreambuf_iterator<char>(deps), {}};
+    const auto paths = parseShaderDepfile(contents, slang ? DepfileSyntax::make : DepfileSyntax::glslc);
+    ShaderPaths dependencies{shader};
+    for (const auto& path : paths)
+        dependencies.insert(shaderDependencyPath(shaderPathFromUtf8(path)));
+    discovered_.insert(dependencies.begin(), dependencies.end());
+    if (error) {
+        if (error->line && !error->file.empty())
+            discovered_.insert(shaderDependencyPath(shaderPathFromUtf8(error->file)));
+        throw ExperimentError(*error);
+    }
+    if (paths.empty())
+        throw ExperimentError({displayPath(shader), 0, "Compiler did not produce shader dependency information"});
 
     std::ifstream file(output, std::ios::binary | std::ios::ate);
     const auto bytes = static_cast<std::streamoff>(file.tellg());
@@ -149,10 +204,11 @@ const ShaderBinary& ShaderCompiler::compile(const std::filesystem::path& shader,
     binary.entry = slang ? slangEntry : "main";
     binary.stage = stage;
     binary.source = shader;
+    binary.dependencies = std::move(dependencies);
     binary.words.resize(static_cast<std::size_t>(bytes / 4));
     file.seekg(0);
     if (!file.read(reinterpret_cast<char*>(binary.words.data()), bytes))
         throw ExperimentError({displayPath(shader), 0, "Cannot read SPIR-V output"});
-    return binaries_.emplace(key, std::move(binary)).first->second;
+    return remember(key, std::make_shared<ShaderBinary>(std::move(binary)));
 }
 }

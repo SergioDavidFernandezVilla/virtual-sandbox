@@ -1,16 +1,14 @@
 #include "control/McpHandler.hpp"
 #include "control/ControlQueue.hpp"
+#include "control/LocalSocket.hpp"
+#include "control/McpReplies.hpp"
+#include "core/Telemetry.hpp"
 #include <nlohmann/json.hpp>
 
 namespace vsb {
-namespace mcp_wire {
-nlohmann::json tools();
-ControlRequest decode(std::string_view name, const nlohmann::json& arguments);
-nlohmann::json encode(const ControlReply& response);
-}
-
 namespace {
 using nlohmann::json;
+std::atomic_uint64_t nextClient{0}, nextRequest{0};
 
 json failure(const json& id, int code, std::string_view message) {
     return {{"jsonrpc", "2.0"}, {"id", id}, {"error", {{"code", code}, {"message", message}}}};
@@ -30,7 +28,7 @@ McpReply immediate(const json& reply) {
     return result;
 }
 
-McpReply dispatch(const json& request, ControlQueue& queue) {
+McpReply dispatch(const json& request, ControlQueue& queue, RequestContext& context, SessionContext& model) {
     if (request.is_discarded())
         return immediate(failure(nullptr, -32700, "Parse error"));
     if (!request.is_object() || !request.contains("jsonrpc") || request["jsonrpc"] != "2.0" ||
@@ -59,16 +57,32 @@ McpReply dispatch(const json& request, ControlQueue& queue) {
     if (params == request.end() || !params->contains("name") || !(*params)["name"].is_string())
         return immediate(failure(*id, -32602, "Expected a tool name"));
 
+    McpReply reply;
+    reply.tool = (*params)["name"].get<std::string>();
     try {
-        const auto tool = (*params)["name"].get<std::string_view>();
-        const auto arguments = params->value("arguments", json::object());
-        auto response = queue.submit(mcp_wire::decode(tool, arguments));
-        return {"", id->dump(), std::string(tool), std::move(response)};
+        auto arguments = params->value("arguments", json::object());
+        if (arguments.is_object() && arguments.contains("verbose")) {
+            if (!arguments["verbose"].is_boolean())
+                throw std::invalid_argument("Expected a boolean for verbose");
+            reply.verbose = arguments["verbose"].get<bool>();
+            if (reply.tool != "get_render_graph")
+                arguments.erase("verbose");
+        }
+        auto decoded = mcp_wire::decode(reply.tool, arguments);
+        if (const auto* selection = std::get_if<GetState>(&decoded)) reply.selection = *selection;
+        if (const auto* updated = std::get_if<SessionContext>(&decoded)) {
+            model = *updated;
+            context.model = model;
+        }
+        reply.id = id->dump();
+        reply.response = queue.submit(std::move(decoded), context);
     } catch (const std::invalid_argument& error) {
-        return immediate(failure(*id, -32602, error.what()));
+        bool clipped = false;
+        reply.line = wire(failure(*id, -32602, mcp_wire::boundedUtf8(error.what(), 240, clipped)));
     } catch (const std::exception&) {
-        return immediate(failure(*id, -32603, "Internal error"));
+        reply.line = wire(failure(*id, -32603, "Internal error"));
     }
+    return reply;
 }
 }
 
@@ -78,18 +92,50 @@ bool McpReply::ready() const {
 }
 
 std::string McpReply::finish() {
-    if (!response.valid())
-        return std::move(line);
-    const auto requestId = json::parse(id);
-    try {
-        return wire(success(requestId, mcp_wire::encode(response.get())));
-    } catch (const std::exception&) {
-        return wire(failure(requestId, -32603, "Internal error"));
+    bool ok = false;
+    std::string job;
+    if (response.valid()) {
+        const auto requestId = json::parse(id);
+        try {
+            const auto value = response.get();
+            if (const auto* info = std::get_if<JobInfo>(&value)) job = info->id;
+            if (const auto* capture = std::get_if<CaptureResult>(&value)) job = capture->job;
+            if (const auto* error = std::get_if<ControlError>(&value)) job = error->job;
+            auto encoded = mcp_wire::encode(value, verbose, revisions.get(), selection ? &*selection : nullptr);
+            ok = !encoded.at("isError").get<bool>();
+            line = wire(success(requestId, std::move(encoded)));
+            if (line.size() > maxMcpLine) {
+                ok = false;
+                line = wire(failure(requestId, -32001, "Response exceeds 1 MiB; request fewer sections or entities"));
+            }
+        } catch (const std::exception&) {
+            ok = false;
+            line = wire(failure(requestId, -32603, "Internal error"));
+        }
     }
+    if (line.size() > maxMcpLine)
+        line = wire(failure(nullptr, -32001, "Response exceeds 1 MiB"));
+    if (telemetry && !tool.empty()) {
+        const auto duration = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        bool clipped = false;
+        telemetry->mcpCall(context, mcp_wire::boundedUtf8(tool, 128, clipped), inputBytes, line.size(), duration, ok, job);
+    }
+    return std::move(line);
 }
 
+McpHandler::McpHandler(ControlQueue& queue) : queue_(queue), client_(++nextClient),
+    revisions_(std::make_shared<mcp_wire::Revisions>()) {}
+
 McpReply McpHandler::handle_line(std::string_view line) {
-    return dispatch(json::parse(line, nullptr, false), queue_);
+    const auto start = std::chrono::steady_clock::now();
+    RequestContext context{client_, ++nextRequest, model_};
+    auto reply = dispatch(json::parse(line, nullptr, false), queue_, context, model_);
+    reply.context = std::move(context);
+    reply.start = start;
+    reply.inputBytes = line.size();
+    reply.telemetry = queue_.telemetry();
+    reply.revisions = revisions_;
+    return reply;
 }
 
 bool isMcpResponse(std::string_view line) {

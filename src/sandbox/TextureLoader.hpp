@@ -22,6 +22,7 @@ struct TextureAsset {
 };
 
 std::string_view textureFormat(VkFormat format);
+std::shared_ptr<TextureAsset> makeWhiteTexture(const VulkanContext& gpu, std::shared_ptr<TextureSampler> sampler);
 
 class TextureCache {
 public:
