@@ -85,14 +85,21 @@ void readResources(Manifest& manifest, const toml::table& doc, const toml::table
             ResourceSpec resource;
             resource.line = node.source().begin.line;
             resource.format = string(field(fields, "format"));
-            if (resource.format != "rgba8" && resource.format != "rgba16f" && resource.format != "r32f")
-                invalid(node, "Image format must be rgba8, rgba16f or r32f");
+            if (resource.format != "rgba8" && resource.format != "rgba16f" && resource.format != "r32f" && !resource.depth())
+                invalid(node, "Image format must be rgba8, rgba16f, r32f or d32f");
             if (const auto* scale = fields.get("scale"))
                 resource.scale = number(*scale);
             if (resource.scale <= 0)
                 invalid(node, "Image scale must be positive");
             if (const auto* pingPong = fields.get("ping_pong"))
                 resource.pingPong = boolean(*pingPong);
+            if (const auto* extent = fields.get("extent")) {
+                if (fields.contains("scale"))
+                    invalid(*extent, "Specify extent or scale");
+                resource.extent = dimensions<2>(*extent);
+            }
+            if (resource.depth() && resource.pingPong)
+                invalid(node, "Depth images cannot ping-pong");
             manifest.resources.emplace(key.str(), resource);
         }
     }
@@ -176,6 +183,10 @@ GraphicsSpec readGraphics(const Manifest& manifest, const toml::table& node) {
     if ((result.vertex.extension() != ".vert" && result.vertex.extension() != ".slang") ||
         (result.fragment.extension() != ".frag" && result.fragment.extension() != ".slang"))
         invalid(node, "Use .vert/.frag for GLSL graphics stages or .slang");
+    if (node.contains("sky_vertex") || node.contains("sky_fragment")) {
+        result.skyVertex = relativeFile(manifest, field(node, "sky_vertex"));
+        result.skyFragment = relativeFile(manifest, field(node, "sky_fragment"));
+    }
     if (const auto* source = node.get("source")) {
         if (string(*source) != "scene")
             invalid(*source, "Graphics source must be 'scene'");
@@ -190,6 +201,12 @@ GraphicsSpec readGraphics(const Manifest& manifest, const toml::table& node) {
     }
     if (const auto* depth = node.get("depth"))
         result.depth = boolean(*depth);
+    if (const auto* target = node.get("depth_target")) {
+        result.depthTarget = string(*target);
+        const auto image = manifest.resources.find(result.depthTarget);
+        if (!result.depth || image == manifest.resources.end() || !image->second.depth())
+            invalid(*target, "depth_target must name a d32f resource and requires depth testing");
+    }
     if (const auto* cull = node.get("cull")) {
         const auto value = string(*cull);
         if (value == "front")
@@ -201,11 +218,13 @@ GraphicsSpec readGraphics(const Manifest& manifest, const toml::table& node) {
     }
     if (const auto* clear = node.get("clear_color"))
         result.clear = vector<4>(*clear);
+    if (!result.skyVertex.empty() && (!result.sceneSource || !result.depth || !result.clear))
+        invalid(node, "Skybox requires a scene pass with clear_color and depth");
     return result;
 }
 
 GraphicsSpec readGraphics2D(const toml::table& node) {
-    for (const auto* key : {"vertex", "fragment", "shader", "mesh", "source", "depth", "cull", "params", "once"})
+    for (const auto* key : {"vertex", "fragment", "shader", "mesh", "source", "depth", "depth_target", "cull", "params", "once"})
         if (const auto* value = node.get(key))
             invalid(*value, "Field is not supported by render_2d");
     GraphicsSpec result;

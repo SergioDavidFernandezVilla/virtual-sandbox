@@ -82,9 +82,9 @@ add_library(vsb_experiment STATIC
     src/rhi/VulkanContext.cpp src/rhi/ImageUtils.cpp src/rhi/Frame.cpp src/rhi/GpuProfiler.cpp src/rhi/RenderGraphExecutor.cpp
     src/sandbox/ShaderCompiler.cpp src/sandbox/SpriteAssets.cpp src/sandbox/ShaderReflection.cpp
     src/sandbox/Experiment.cpp src/sandbox/SandboxRuntime.cpp src/sandbox/SandboxPlayback.cpp
-    src/sandbox/SceneGpu.cpp src/sandbox/ExperimentPass.cpp src/sandbox/PassBindings.cpp
+    src/sandbox/EnvironmentMaps.cpp src/sandbox/MaterialBindings.cpp src/sandbox/SceneGpu.cpp src/sandbox/ExperimentPass.cpp src/sandbox/PassBindings.cpp
     src/sandbox/PassDescriptors.cpp src/sandbox/GpuResources.cpp src/sandbox/Render2DPass.cpp
-    src/sandbox/GraphicsPipeline.cpp src/sandbox/MeshLoader.cpp src/sandbox/MeshUpload.cpp
+    src/sandbox/GraphicsPipeline.cpp src/sandbox/GltfMaterials.cpp src/sandbox/MeshLoader.cpp src/sandbox/MeshUpload.cpp
     src/sandbox/AssetUpload.cpp src/sandbox/TextureLoader.cpp src/sandbox/AssetBindings.cpp)
 target_compile_definitions(vsb_experiment PUBLIC VK_NO_PROTOTYPES)
 target_compile_definitions(vsb_experiment PRIVATE VSB_RENDER_2D_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/sandbox")
@@ -141,6 +141,10 @@ if(BUILD_TESTING)
         target_link_libraries(virtualSandbox_${check}_tests PRIVATE vsb_mcp)
         add_test(NAME virtualSandbox_${check}_tests COMMAND virtualSandbox_${check}_tests)
     endforeach()
+
+    add_executable(virtualSandbox_pbr_tests tests/pbr_tests.cpp)
+    target_link_libraries(virtualSandbox_pbr_tests PRIVATE vsb_manifest)
+    add_test(NAME virtualSandbox_pbr_tests COMMAND virtualSandbox_pbr_tests)
 
     add_executable(virtualSandbox_manifest_tests tests/manifest_tests.cpp)
     target_link_libraries(virtualSandbox_manifest_tests PRIVATE vsb_manifest)

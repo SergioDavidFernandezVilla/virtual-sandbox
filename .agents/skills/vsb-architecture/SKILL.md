@@ -33,6 +33,7 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
           assets/ — 3 other — HDR experiment textures and data.
         hello_sdf/ — 2 shaders, 1 other — Minimal SDF ray marching example.
         mrt_smoke/ — 3 shaders, 1 other — TODO: describe this module
+        pbr_showcase/ — 13 shaders, 4 other — Forward glTF PBR, directional shadows, IBL, bloom, and ACES.
         render_2d_smoke/ — 1 shaders, 1 other — Compute heatmap and blended instanced SDF regression scene.
         sdf_showcase/ — 3 shaders, 1 other — SDF scene with finishing effects and post-processing.
       scripts/ — 2 other — Repository automation.
@@ -40,9 +41,9 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
         control/ — 22 cpp/hpp — MCP protocol, local transports, and command queue.
         core/ — 21 cpp/hpp — CLI, reverse-Z camera, reports, and shared utilities.
         editor/ — 48 cpp/hpp — Project Hub, docking, Inspector widgets, unified Assets and project operations.
-        rhi/ — 26 cpp/hpp, 5 shaders — Vulkan resources, frame synchronization, ImGui thumbnails, presentation and readback.
-        sandbox/ — 48 cpp/hpp, 2 shaders, 1 other — Manifests, passes, reflection, simulation, and asset loading.
+        rhi/ — 26 cpp/hpp, 7 shaders — Vulkan resources, frame synchronization, ImGui thumbnails, presentation and readback.
+        sandbox/ — 55 cpp/hpp, 6 shaders, 1 other — Manifests, passes, reflection, simulation, and asset loading.
         scene/ — 15 cpp/hpp — ECS, hierarchy, TOML serialization, picking, and command history.
-      tests/ — 21 cpp/hpp, 10 other — Editor, scene, and MCP transport tests.
+      tests/ — 22 cpp/hpp, 12 other — Editor, scene, and MCP transport tests.
 
 <!-- AUTO-ARCH:END -->

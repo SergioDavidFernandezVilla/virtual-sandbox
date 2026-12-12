@@ -12,6 +12,7 @@ struct SceneEditor {
     SceneDocument* document = nullptr;
     std::filesystem::path projectRoot;
     std::string selected;
+    bool pbrInspector = false;
     std::string error;
     bool temporary = false, view2D = false, blocked = false;
     int operation = 1;

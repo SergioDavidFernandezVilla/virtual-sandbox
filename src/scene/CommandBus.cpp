@@ -75,6 +75,8 @@ CommandBus::Change CommandBus::perform(const SceneOp& op) {
                     mesh.mesh = edit.mesh.value_or(mesh.mesh);
                     mesh.base_color = edit.color.value_or(mesh.base_color);
                     mesh.visible = edit.visible.value_or(mesh.visible);
+                    mesh.material = edit.material.value_or(mesh.material);
+                    validatePbrMaterial(mesh.material);
                     if (validateMesh_ && (!next.mesh || mesh.mesh != next.mesh->mesh))
                         validateMesh_(mesh.mesh);
                     next.mesh = mesh;
@@ -89,6 +91,9 @@ CommandBus::Change CommandBus::perform(const SceneOp& op) {
                     light.color = edit.color.value_or(light.color);
                     light.intensity = edit.intensity.value_or(light.intensity);
                     light.range = edit.range.value_or(light.range);
+                    light.castsShadow = edit.castsShadow.value_or(light.castsShadow);
+                    light.shadowBias = edit.shadowBias.value_or(light.shadowBias);
+                    light.normalBias = edit.normalBias.value_or(light.normalBias);
                     next.light = light;
                 } else {
                     next.light.reset();
@@ -162,6 +167,7 @@ bool CommandBus::undo() {
     prepareHistory(entry, true);
     for (auto it = entry.changes.rbegin(); it != entry.changes.rend(); ++it)
         apply(it->after, it->before);
+    if (entry.render) *renderSettings_ = entry.render->first;
     current_ = entry.before;
     redo_.push_back(std::move(entry));
     undo_.pop_back();
@@ -176,6 +182,7 @@ bool CommandBus::redo() {
     prepareHistory(entry, false);
     for (const auto& change : entry.changes)
         apply(change.before, change.after);
+    if (entry.render) *renderSettings_ = entry.render->second;
     current_ = entry.after;
     undo_.push_back(std::move(entry));
     redo_.pop_back();
@@ -205,6 +212,7 @@ void CommandBus::preview(PreviewSource source, const SetLight& edit) {
 }
 
 void CommandBus::previewEdit(PreviewSource source, const std::string& id, const SceneOp& op, std::string_view label) {
+    if (renderPreview_) cancelPreview();
     if (preview_ && (preview_->source != source || preview_->before.identity.id != id || preview_->label != label))
         cancelPreview();
     auto change = perform(op);
@@ -212,7 +220,27 @@ void CommandBus::previewEdit(PreviewSource source, const std::string& id, const 
         preview_ = Preview{source, std::move(change.before.front()), label};
 }
 
+void CommandBus::preview(PreviewSource source, const RenderSettings& value) {
+    if (!renderSettings_)
+        throw std::logic_error("Render settings require a scene document");
+    validateRenderSettings(value);
+    if (preview_ || (renderPreview_ && renderPreview_->first != source))
+        cancelPreview();
+    if (!renderPreview_)
+        renderPreview_.emplace(source, *renderSettings_);
+    *renderSettings_ = value;
+}
+
 void CommandBus::finishPreview(PreviewSource source) {
+    if (renderPreview_ && renderPreview_->first == source) {
+        if (renderPreview_->second != *renderSettings_) {
+            Entry entry;
+            entry.label = "Edit Render Settings";
+            entry.render.emplace(renderPreview_->second, *renderSettings_);
+            commit(std::move(entry));
+        }
+        renderPreview_.reset();
+    }
     if (preview_ && preview_->source == source) {
         const auto value = scene_.entity(preview_->before.identity.id);
         if (value != preview_->before) {
@@ -226,6 +254,10 @@ void CommandBus::finishPreview(PreviewSource source) {
 }
 
 void CommandBus::cancelPreview() {
+    if (renderPreview_) {
+        *renderSettings_ = std::move(renderPreview_->second);
+        renderPreview_.reset();
+    }
     if (preview_) {
         scene_.replace(preview_->before);
         preview_.reset();
@@ -233,7 +265,7 @@ void CommandBus::cancelPreview() {
 }
 
 void CommandBus::cancelPreview(PreviewSource source) {
-    if (preview_ && preview_->source == source)
+    if (previewing(source))
         cancelPreview();
 }
 }

@@ -1,0 +1,23 @@
+#version 450
+#include "scene.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D hdr_scene;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D bloom_seed;
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(bloom_seed);
+    if (any(greaterThanEqual(pixel, size))) return;
+    ivec2 sourceSize = textureSize(hdr_scene, 0);
+    ivec2 origin = pixel * 2;
+    vec3 sum = vec3(0);
+    for (int y = 0; y < 2; ++y)
+        for (int x = 0; x < 2; ++x) {
+            vec3 color = max(texelFetch(hdr_scene, min(origin + ivec2(x,y), sourceSize - 1), 0).rgb, vec3(0.0));
+            float value = max(max(color.r, color.g), color.b);
+            float knee = max(pbr.post.y * pbr.post.z, 1e-5);
+            float soft = clamp(value - pbr.post.y + knee, 0.0, 2.0 * knee);
+            sum += color * (max(value - pbr.post.y, soft * soft / (4.0 * knee)) / max(value, 1e-5));
+        }
+    imageStore(bloom_seed, pixel, vec4(sum * 0.25, 1.0));
+}

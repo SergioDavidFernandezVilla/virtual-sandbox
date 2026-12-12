@@ -141,7 +141,52 @@ A graphics pass binds `outputs` as an ordered list of distinct `rgba8`, `rgba16f
 
 `clear_color` clears every color attachment to the given value. If omitted, every attachment must have initialized contents for `LOAD`. Subsequent passes may declare any of the color images in `inputs` and read them through matching storage image bindings. `depth` defaults to `true` and enables reverse-Z with a D32 attachment, a clear value of 0, and `GREATER_OR_EQUAL` comparison. `cull` accepts `back` (the default), `front`, and `none`.
 
-Each vertex occupies 32 bytes. Available attributes are `vec3` position (location 0, offset 0), `vec3` normal (location 1, offset 16), `float` U (location 2, offset 12), and `float` V (location 3, offset 28). Use `layout(location = N)` in GLSL or `SV_TargetN` in Slang for the corresponding fragment output.
+The legacy vertex attributes are `vec3` position (location 0, offset 0), `vec3` normal (location 1, offset 16), `float` U (location 2, offset 12), and `float` V (location 3, offset 28). PBR adds texture coordinates at locations 4–8 in base, metallic-roughness, normal, occlusion, and emissive order. It also adds a tangent at location 9 and linear vertex color at location 10. Use `layout(location = N)` in GLSL or `SV_TargetN` in Slang for the corresponding fragment output.
+
+### Forward glTF PBR
+
+Set `pbr_environment = true` at the root of a pipeline used by a `.vsb.toml` scene.
+See [pbr_showcase](experiments/pbr_showcase/scene.vsb.toml) for the complete pipeline.
+PBR reads the glTF core metallic-roughness material per primitive, including sRGB
+base-color and emissive images, linear factors, normals and occlusion, and alpha modes.
+The scene `color` continues to tint the material in linear space.
+
+Optional entity material overrides replace individual glTF factors and retain the textures.
+
+```toml
+material = { base_color = [0.88, 0.45, 0.24, 1.0], metallic = 1.0, roughness = 0.16, emissive = [0.0, 0.0, 0.0] }
+light = { type = "directional", casts_shadow = true, shadow_bias = 0.001, normal_bias = 0.02 }
+```
+
+One positive-intensity directional light with `casts_shadow = true` projects
+a shadow. The active caster is selected by stable ID among the active lights.
+`shadow_bias` is expressed in reverse-Z depth units and `normal_bias` in world units.
+Point lights retain the `range` field.
+
+```toml
+[environment]
+mode = "procedural" # "hdr" requires hdr = "scene-relative.hdr"
+intensity = 1.0
+
+[post_processing]
+exposure = 1.0
+bloom_threshold = 1.0
+bloom_knee = 0.5
+bloom_intensity = 0.12
+```
+
+`pbr_environment` makes `environment_cube`, `environment_diffuse`,
+`environment_specular` and `environment_brdf` available as sampled inputs.
+A scene graphics pass with depth and `clear_color` can supply `sky_vertex`
+and `sky_fragment` for a fullscreen skybox drawn before the mesh primitives.
+
+An image can specify either relative `scale` or a fixed `extent = [width, height]`.
+Declare a sampled depth attachment as `{ format = "d32f", extent = [2048, 2048] }`.
+A graphics pass binds it with `depth_target` and can use `outputs = []` for
+depth-only rendering. Consumers declare the target as an input with
+`accesses = { shadow_map = ["sampled_read"] }`. The View selector shows the
+distance remap for named orthographic depth, and captures read `final` even
+when the viewport shows a different target.
 
 ## Pass dependencies and access types
 
@@ -193,7 +238,7 @@ outputs = ["final"]
 
 All manifest paths are relative to the manifest. GLSL uses `main` in `.comp`, `.vert`, or `.frag` files compiled with `glslc`. Slang uses `computeMain`, `vertexMain`, or `fragmentMain` with `slangc`. In windowed mode, the runtime watches the TOML, shaders, referenced assets, and transitive shader files reported by the compiler through `#include` and `import`. Editing a shared header recompiles its dependent shader stages together. If compilation fails, the last valid pipeline stays active and the existing dependencies remain watched so fixing the header can trigger recovery. Press F5 to force a full shader rebuild.
 
-**Bindings.** Use individual descriptors in set 0. Storage images are 2D and require an explicit format. In GLSL, use `readonly` for inputs, `writeonly` for outputs, and `std430` for SSBOs. In Slang, use `RWTexture2D` with `[[vk::image_format("rgba8")]]` or `rgba16f` and access it according to its declared role. The engine binds matching names first, then assigns remaining resources in input and output order by ascending binding number. Guard against out-of-bounds access. Bindings shared by vertex and fragment stages must have compatible types, formats, and layouts.
+**Bindings.** Use individual descriptors in set 0. PBR scene fragments can bind the five glTF material textures at set 1 bindings 0–4 and GltfMaterial at binding 5. Storage images are 2D and require an explicit format. In GLSL, use `readonly` for inputs, `writeonly` for outputs, and `std430` for SSBOs. In Slang, use `RWTexture2D` with `[[vk::image_format("rgba8")]]` or `rgba16f` and access it according to its declared role. The engine binds matching names first, then assigns remaining resources in input and output order by ascending binding number. Guard against out-of-bounds access. Bindings shared by vertex and fragment stages must have compatible types, formats, and layouts.
 
 **Globals.** Optional 32-byte push constants. `resolution` is the pass output extent, or the scene extent for a buffer-only pass. The first frame is 0, and headless time advances in 1/60 s steps.
 

@@ -7,7 +7,7 @@
 
 namespace vsb {
 struct SceneDocument {
-    SceneDocument() = default;
+    SceneDocument() { commands.bindRenderSettings(renderSettings); }
     SceneDocument(const SceneDocument&) = delete;
     SceneDocument& operator=(const SceneDocument&) = delete;
 
@@ -20,6 +20,7 @@ struct SceneDocument {
     CameraConfig camera;
     Camera2D camera2D;
     Scene scene;
+    RenderSettings renderSettings;
     CommandBus commands{scene};
 };
 

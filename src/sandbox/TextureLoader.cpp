@@ -1,6 +1,7 @@
 #include "sandbox/TextureLoader.hpp"
 #include "rhi/Frame.hpp"
 #include "sandbox/GpuResources.hpp"
+#include "sandbox/MeshLoader.hpp"
 #include <glm/gtc/packing.hpp>
 #include <stb_image.h>
 #include <algorithm>
@@ -25,13 +26,12 @@ std::size_t pixelCount(int width, int height) {
     return static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
 }
 
-Pixels decode(const AssetFile& file, const TextureSpec& spec) {
-    if (file.bytes > static_cast<std::uintmax_t>(std::numeric_limits<int>::max()))
-        throw std::runtime_error("Texture exceeds stb_image input limit");
-    const auto bytes = readAsset(file);
+Pixels decode(std::span<const std::byte> bytes, const TextureSpec& spec) {
+    if (bytes.empty() || bytes.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        throw std::runtime_error("Invalid texture input length");
     const auto* data = reinterpret_cast<const stbi_uc*>(bytes.data());
     const auto length = static_cast<int>(bytes.size());
-    auto extension = displayPath(file.path.extension());
+    auto extension = displayPath(spec.path.extension());
     std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     const bool hdr = extension == ".hdr" || stbi_is_hdr_from_memory(data, length) != 0;
     int w = 0, h = 0, channels = 0;
@@ -145,12 +145,16 @@ bool sameSettings(const TextureSpec& a, const TextureSpec& b) {
 }
 }
 
-TextureSampler::TextureSampler(VkDevice device, VkFilter filter, VkSamplerAddressMode wrap, std::uint32_t levels) {
+TextureSampler::TextureSampler(VkDevice device, VkFilter filter, VkSamplerAddressMode wrap, std::uint32_t levels, std::optional<VkFilter> mag,
+                               std::optional<VkSamplerAddressMode> wrapV, std::optional<VkSamplerMipmapMode> mip) {
     VkSamplerCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    info.minFilter = info.magFilter = filter;
-    info.mipmapMode = filter == VK_FILTER_LINEAR ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
-    info.addressModeU = info.addressModeV = info.addressModeW = wrap;
+    info.minFilter = filter;
+    info.magFilter = mag.value_or(filter);
+    info.mipmapMode = mip.value_or(filter == VK_FILTER_LINEAR ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST);
+    info.addressModeU = info.addressModeW = wrap;
+    info.addressModeV = wrapV.value_or(wrap);
+    info.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
     info.maxLod = static_cast<float>(levels - 1);
     VK_CHECK(vkCreateSampler(device, &info, nullptr, &handle));
     cleanup_.push([device, sampler = handle] { vkDestroySampler(device, sampler, nullptr); });
@@ -168,7 +172,7 @@ std::shared_ptr<TextureAsset> TextureCache::get(const VulkanContext& gpu, const 
         }
     }
 
-    const auto pixels = decode(file, spec);
+    const auto pixels = decode(readAsset(file), spec);
     VkFormatProperties properties{};
     vkGetPhysicalDeviceFormatProperties(gpu.physical, pixels.format, &properties);
     const auto features = properties.optimalTilingFeatures;
@@ -200,6 +204,36 @@ std::shared_ptr<TextureAsset> TextureCache::get(const VulkanContext& gpu, const 
     }
     entries_.push_back({std::move(file), spec, texture});
     return texture;
+}
+
+std::shared_ptr<TextureAsset> loadMaterialTexture(const VulkanContext& gpu, std::span<const std::byte> bytes,
+                                                 const MeshTexture& settings, bool srgb) {
+    TextureSpec spec;
+    spec.srgb = srgb;
+    const auto pixels = decode(bytes, spec);
+    if (pixels.hdr)
+        throw std::runtime_error("Core glTF material images require PNG or JPEG");
+    VkFormatProperties properties{};
+    vkGetPhysicalDeviceFormatProperties(gpu.physical, pixels.format, &properties);
+    const auto features = properties.optimalTilingFeatures;
+    const bool linear = (features & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0;
+    constexpr auto blit = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
+    const auto levels = settings.mipmaps && linear && (features & blit) == blit ?
+        std::bit_width(std::max(pixels.extent.width, pixels.extent.height)) : 1u;
+    auto result = std::make_shared<TextureAsset>();
+    result->format = pixels.format;
+    result->extent = pixels.extent;
+    result->levels = levels;
+    VkImageUsageFlags usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (levels > 1) usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    const auto image = allocateImage(gpu, result->cleanup, pixels.extent, pixels.format, usage,
+                                     VK_IMAGE_ASPECT_COLOR_BIT, levels);
+    result->view = image.view;
+    result->sampler = std::make_shared<TextureSampler>(gpu.device, linear ? settings.min : VK_FILTER_NEAREST,
+        settings.wrapS, levels, linear ? settings.mag : VK_FILTER_NEAREST, settings.wrapT,
+        linear ? settings.mip : VK_SAMPLER_MIPMAP_MODE_NEAREST);
+    upload(gpu, image, pixels, levels);
+    return result;
 }
 
 std::string_view textureFormat(VkFormat format) {

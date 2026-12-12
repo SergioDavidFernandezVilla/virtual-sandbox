@@ -6,6 +6,7 @@
 #include <memory>
 
 namespace vsb {
+class EnvironmentMaps;
 class Experiment {
 public:
     Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExtent2D extent, CameraConfig config,
@@ -20,6 +21,9 @@ public:
     const GpuImage& prepareSample(VkCommandBuffer commands, const std::string& name = "final");
     void prepareReadback(VkCommandBuffer commands);
     bool needsFrame() const {
+        if (environmentPending_ && !scene_->document().commands.previewing(PreviewSource::inspector) &&
+            !scene_->document().commands.previewing(PreviewSource::gizmo))
+            return true;
         return invalidated_ || view2D != recordedView_ || !rendered_ || explicitReset_ || camera.state() != recordedCamera_ || (scene_ && scene_->needsFrame());
     }
     void resetSimulation() { simulationFrame_ = 0; time_ = 0.0f; explicitReset_ = true; ++resetRevision_; }
@@ -41,6 +45,11 @@ public:
     GpuProfiler profiler;
 
 private:
+    void refreshEnvironment();
+    const VulkanContext& gpu_;
+    TextureCache& cache_;
+    std::shared_ptr<EnvironmentMaps> environment_;
+    bool environmentPending_ = false;
     GpuResources resources_;
     rg::Graph graph_;
     rg::Planner planner_;

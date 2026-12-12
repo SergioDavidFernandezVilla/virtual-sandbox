@@ -1,5 +1,6 @@
 #include "sandbox/MeshLoader.hpp"
 #include "sandbox/Manifest.hpp"
+#include "sandbox/GltfMaterials.hpp"
 #include <fastgltf/core.hpp>
 #include <fastgltf/tools.hpp>
 #include <glm/glm.hpp>
@@ -91,6 +92,52 @@ void append(const fastgltf::Asset& asset, const fastgltf::Primitive& primitive, 
         });
     }
 
+    std::size_t materialIndex = 0;
+    if (!result.materials.empty()) {
+        materialIndex = primitive.materialIndex ? *primitive.materialIndex + 1 : 0;
+        const auto& material = result.materials.at(materialIndex);
+        for (std::size_t role = 0; role < material.textures.size(); ++role) {
+            if (!material.textures[role])
+                continue;
+            const auto uv = primitive.findAttribute("TEXCOORD_" + std::to_string(material.textures[role]->uv));
+            if (uv == primitive.attributes.end())
+                throw std::runtime_error("Material texture has no matching TEXCOORD accessor");
+            const auto& coordinates = asset.accessors.at(uv->accessorIndex);
+            checkAccessor(asset, coordinates);
+            if (coordinates.type != fastgltf::AccessorType::Vec2 || coordinates.count != positions.count)
+                throw std::runtime_error("Material coordinates must have the POSITION count and type VEC2");
+            fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec2>(asset, coordinates, [&](auto value, std::size_t i) {
+                result.vertices[begin + i].textureUv[role] = {value[0], value[1]};
+            });
+        }
+        if (const auto color = primitive.findAttribute("COLOR_0"); color != primitive.attributes.end()) {
+            const auto& values = asset.accessors.at(color->accessorIndex);
+            checkAccessor(asset, values);
+            if ((values.type != fastgltf::AccessorType::Vec3 && values.type != fastgltf::AccessorType::Vec4) ||
+                values.count != positions.count)
+                throw std::runtime_error("COLOR_0 must be VEC3 or VEC4 with the POSITION count");
+            if (values.type == fastgltf::AccessorType::Vec4)
+                fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec4>(asset, values, [&](auto value, std::size_t i) {
+                    result.vertices[begin + i].color = {value[0], value[1], value[2], value[3]};
+                });
+            else
+                fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(asset, values, [&](auto value, std::size_t i) {
+                    result.vertices[begin + i].color = {value[0], value[1], value[2], 1};
+                });
+        }
+        const auto tangent = primitive.findAttribute("TANGENT");
+        if (tangent != primitive.attributes.end() && material.textures[2] && material.textures[2]->uv == 0) {
+            const auto& values = asset.accessors.at(tangent->accessorIndex);
+            checkAccessor(asset, values);
+            if (values.type != fastgltf::AccessorType::Vec4 || values.count != positions.count)
+                throw std::runtime_error("TANGENT must have the POSITION count and type VEC4");
+            fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec4>(asset, values, [&](auto value, std::size_t i) {
+                const auto xyz = linear * glm::vec3(value[0], value[1], value[2]);
+                result.vertices[begin + i].tangent = glm::vec4(xyz, value[3] * (determinant < 0 ? -1.0f : 1.0f));
+            });
+        }
+    }
+
     const auto indexStart = result.indices.size();
     const auto index = [&](std::uint32_t i) {
         if (i >= positions.count)
@@ -131,6 +178,14 @@ void append(const fastgltf::Asset& asset, const fastgltf::Primitive& primitive, 
                 result.vertices[begin + i].normal = glm::normalize(accumulated[i]);
         }
     }
+    if (!result.materials.empty()) {
+        glm::vec3 center(0);
+        for (std::size_t i = begin; i < result.vertices.size(); ++i)
+            center += result.vertices[i].position;
+        center /= static_cast<float>(positions.count);
+        result.primitives.push_back({static_cast<std::uint32_t>(indexStart),
+            static_cast<std::uint32_t>(result.indices.size() - indexStart), materialIndex, center});
+    }
 }
 
 void appendScene(const fastgltf::Asset& asset, MeshGeometry& result) {
@@ -164,19 +219,23 @@ void appendScene(const fastgltf::Asset& asset, MeshGeometry& result) {
 }
 }
 
-MeshGeometry loadMesh(const std::filesystem::path& path) {
+MeshGeometry loadMesh(const std::filesystem::path& path, bool materials) {
     try {
         auto data = fastgltf::GltfDataBuffer::FromPath(path);
         if (data.error() != fastgltf::Error::None)
             throw std::runtime_error(std::string(fastgltf::getErrorMessage(data.error())));
         fastgltf::Parser parser;
         using enum fastgltf::Category;
+        auto categories = Accessors | Buffers | BufferViews | Meshes | Nodes | Scenes;
+        if (materials)
+            categories |= Materials | Textures | Images | Samplers;
         auto gltf = parser.loadGltf(data.get(), path.parent_path().empty() ? "." : path.parent_path(),
-            fastgltf::Options::LoadExternalBuffers, Accessors | Buffers | BufferViews | Meshes | Nodes | Scenes);
+            fastgltf::Options::LoadExternalBuffers, categories);
         if (gltf.error() != fastgltf::Error::None)
             throw std::runtime_error(std::string(fastgltf::getErrorMessage(gltf.error())));
         const auto& asset = gltf.get();
         MeshGeometry result;
+        if (materials) loadGltfMaterials(asset, path.parent_path(), result);
         if (asset.scenes.empty()) {
             for (const auto& mesh : asset.meshes)
                 for (const auto& primitive : mesh.primitives)

@@ -178,6 +178,19 @@ ShaderLayout reflectShader(const ShaderBinary& shader, const PassSpec& sourcePas
 
     for (std::uint32_t i = 0; i < module.descriptor_binding_count; ++i) {
         const auto& binding = module.descriptor_bindings[i];
+        if (binding.set == 1 && pass.graphics && pass.graphics->sceneSource &&
+            stage == VK_SHADER_STAGE_FRAGMENT_BIT && binding.count == 1 && !binding.array.dims_count) {
+            const bool uniform = binding.binding == 5 &&
+                binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER &&
+                namedBlock(binding.block, binding.name, "GltfMaterial") && binding.block.padded_size == 64;
+            const bool texture = binding.binding < 5 &&
+                binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER &&
+                binding.image.dim == SpvDim2D && !binding.image.arrayed && !binding.image.ms;
+            if (!uniform && !texture)
+                invalid(pass, "Invalid glTF material descriptor");
+            result.materialBindings |= 1u << binding.binding;
+            continue;
+        }
         if (binding.set != 0 || binding.count != 1 || binding.array.dims_count)
             invalid(pass, "Use set 0 with individual descriptors");
         if (binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER) {
@@ -194,7 +207,11 @@ ShaderLayout reflectShader(const ShaderBinary& shader, const PassSpec& sourcePas
             result.resources.push_back({name(binding.name), binding.binding, imageFormat(binding, pass),
                                         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, stage});
         } else if (binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
-            if (namedBlock(binding.block, binding.name, "SceneObjects")) {
+            if (namedBlock(binding.block, binding.name, "ScenePbr")) {
+                if (result.scenePbrBinding)
+                    invalid(pass, "Only one ScenePbr block is supported");
+                result.scenePbrBinding = UniformBinding{binding.binding, stage};
+            } else if (namedBlock(binding.block, binding.name, "SceneObjects")) {
                 if (result.sceneObjectsBinding)
                     invalid(pass, "Only one SceneObjects block is supported");
                 result.sceneObjectsBinding = UniformBinding{binding.binding, stage};
@@ -206,10 +223,10 @@ ShaderLayout reflectShader(const ShaderBinary& shader, const PassSpec& sourcePas
                    binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLED_IMAGE ||
                    binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLER) {
             if (binding.descriptor_type != SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLER &&
-                (binding.image.dim != SpvDim2D || binding.image.arrayed || binding.image.ms))
-                invalid(pass, "Sampled textures must be individual 2D images");
+                ((binding.image.dim != SpvDim2D && binding.image.dim != SpvDimCube) || binding.image.arrayed || binding.image.ms))
+                invalid(pass, "Sampled textures must be individual 2D or cube images");
             result.resources.push_back({name(binding.name), binding.binding, VK_FORMAT_UNDEFINED,
-                                       static_cast<VkDescriptorType>(binding.descriptor_type), stage});
+                                       static_cast<VkDescriptorType>(binding.descriptor_type), stage, binding.image.dim == SpvDimCube});
         } else {
             invalid(pass, "Unsupported shader descriptor");
         }
@@ -243,11 +260,13 @@ ShaderLayout mergeLayouts(ShaderLayout vertex, const ShaderLayout& fragment, con
     mergeUniform(vertex.cameraBinding, fragment.cameraBinding);
     mergeUniform(vertex.sceneObjectsBinding, fragment.sceneObjectsBinding);
     mergeUniform(vertex.sceneLightsBinding, fragment.sceneLightsBinding);
+    mergeUniform(vertex.scenePbrBinding, fragment.scenePbrBinding);
+    vertex.materialBindings |= fragment.materialBindings;
     for (const auto& binding : fragment.resources) {
         const auto match = std::ranges::find(vertex.resources, binding.binding, &ResourceBinding::binding);
         if (match == vertex.resources.end())
             vertex.resources.push_back(binding);
-        else if (match->type != binding.type || match->format != binding.format)
+        else if (match->type != binding.type || match->format != binding.format || match->cube != binding.cube)
             invalid(pass, "Storage bindings disagree between graphics stages");
         else {
             if (match->name != binding.name)

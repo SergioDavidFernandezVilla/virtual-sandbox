@@ -13,7 +13,11 @@ rg::Pass accessPlan(const Manifest& manifest, const PassSpec& pass) {
     const auto shaderStages = pass.render2D ? rg::fragment : pass.graphics ? rg::vertex | rg::fragment : rg::compute;
     rg::Pass result{pass.name, pass.render2D ? "render_2d" : pass.graphics ? "graphics" : "compute", {}, pass.after};
     for (const auto& input : pass.inputs) {
-        const bool sampled = contains(pass.sampled, input) || manifest.textures.contains(input);
+        const auto image = manifest.resources.find(input);
+        if (image != manifest.resources.end() && image->second.depth() && !contains(pass.sampled, input))
+            throw ExperimentError({displayPath(manifest.path), pass.line, "Depth input requires sampled_read"});
+        const bool sampled = contains(pass.sampled, input) || manifest.textures.contains(input) ||
+            (manifest.pbrEnvironment && std::ranges::find(environmentBindings, input) != environmentBindings.end());
         result.uses.push_back({input, sampled ? rg::Use::sampled_read : rg::Use::storage_read, shaderStages});
     }
     for (const auto& output : pass.outputs) {
@@ -64,14 +68,17 @@ void compileGraph(Manifest& manifest, const SceneDocument* scene) {
     };
     add("final", {rg::Kind::image}, 0);
     for (const auto& [key, image] : manifest.resources)
-        add(key, {rg::Kind::image, image.pingPong ? rg::Lifetime::persistent : rg::Lifetime::transient,
+        add(key, {image.depth() ? rg::Kind::depth : rg::Kind::image, image.pingPong ? rg::Lifetime::persistent : rg::Lifetime::transient,
                   image.pingPong, image.pingPong}, image.line);
     for (const auto& [key, buffer] : manifest.buffers)
         add(key, {rg::Kind::buffer, rg::Lifetime::persistent, buffer.zero || !buffer.initFile.empty()}, buffer.line);
     for (const auto& [key, texture] : manifest.textures)
         add(key, {rg::Kind::image, rg::Lifetime::external, true}, texture.line);
+    if (manifest.pbrEnvironment)
+        for (const auto* name : environmentBindings)
+            add(name, {rg::Kind::image, rg::Lifetime::external, true}, 0);
     for (const auto& pass : manifest.passes) {
-        if (pass.graphics && pass.graphics->depth)
+        if (pass.graphics && pass.graphics->depth && pass.graphics->depthTarget.empty())
             graph.resources.emplace(depthResource(pass), rg::Resource{rg::Kind::depth});
         if (pass.render2D)
             graph.resources.emplace(instanceResource(pass), rg::Resource{rg::Kind::buffer, rg::Lifetime::external, true});

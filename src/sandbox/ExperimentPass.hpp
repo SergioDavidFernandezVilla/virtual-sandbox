@@ -32,6 +32,8 @@ static_assert(sizeof(PassGlobals) == 32 && offsetof(PassGlobals, object_index) =
 struct PassShaders {
     const ShaderBinary& first;
     const ShaderBinary* fragment = nullptr;
+    const ShaderBinary* skyVertex = nullptr;
+    const ShaderBinary* skyFragment = nullptr;
 };
 
 class ExperimentPass {
@@ -43,6 +45,7 @@ public:
 
     void record(VkCommandBuffer commands, const Camera& camera, const Camera2D& view2D, float time, float delta, std::uint32_t frame);
     void preserve(const ExperimentPass& previous);
+    void replaceTexture(const TextureAsset& before, const TextureAsset& after);
     std::byte* paramData(const ParamMember& member) { return params_.data + member.offset; }
     const std::byte* paramData(const ParamMember& member) const { return params_.data + member.offset; }
     ParamValue value(const ParamMember& member) const;
@@ -53,7 +56,7 @@ public:
     bool once;
     bool writesSimulationState() const { return writesSimulationState_; }
     const std::vector<ResourceUse>& bindings() const { return uses_; }
-    GpuImage& depthImage() { return depth_; }
+    GpuImage* depthImage() const { return depthAttachment_; }
 
 private:
     struct Uniform {
@@ -67,13 +70,14 @@ private:
     std::array<std::uint32_t, 3> groups_{};
     VkDescriptorSet descriptor_ = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
-    VkPipeline pipeline_ = VK_NULL_HANDLE;
+    VkPipeline pipeline_ = VK_NULL_HANDLE, skyPipeline_ = VK_NULL_HANDLE, transparentPipeline_ = VK_NULL_HANDLE;
     std::vector<ResourceUse> uses_;
     std::optional<GraphicsSpec> graphics_;
     const GpuMesh* mesh_;
     const SceneGpu* scene_;
     bool writesSimulationState_ = false;
     std::vector<ImageResource*> colors_;
+    GpuImage* depthAttachment_ = nullptr;
     GpuImage depth_{};
     Uniform params_;
     Uniform camera_;

@@ -70,9 +70,13 @@ GpuMesh::GpuMesh(const VulkanContext& gpu, const MeshGeometry& source)
 }
 
 void GpuMesh::draw(VkCommandBuffer commands) const {
+    draw(commands, MeshPrimitive{0, indexCount_});
+}
+
+void GpuMesh::draw(VkCommandBuffer commands, const MeshPrimitive& primitive) const {
     constexpr VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(commands, 0, 1, &vertices_, &offset);
     vkCmdBindIndexBuffer(commands, indices_, 0, VK_INDEX_TYPE_UINT32);
-    vkCmdDrawIndexed(commands, indexCount_, 1, 0, 0, 0);
+    vkCmdDrawIndexed(commands, primitive.count, 1, primitive.first, 0, 0);
 }
 }

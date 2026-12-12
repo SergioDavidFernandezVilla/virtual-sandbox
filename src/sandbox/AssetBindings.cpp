@@ -20,8 +20,9 @@ struct Slot {
 
 bool compatible(const Slot& slot, const ResourceBinding& binding) {
     if (slot.sampler)
-        return binding.type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
-               binding.type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        return (binding.type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
+                binding.type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE) &&
+               binding.cube == (slot.texture && slot.texture->cube);
     if (slot.image)
         return binding.type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE && slot.image->images[0].format == binding.format;
     return binding.type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -36,7 +37,8 @@ std::vector<Slot> passSlots(const PassSpec& pass, GpuResources& resources) {
         if (const auto image = resources.images.find(name); image != resources.images.end())
             slots.push_back({name, &image->second, nullptr, nullptr, read, existing != slots.end(),
                 read && std::ranges::find(pass.sampled, name) != pass.sampled.end() ?
-                    resources.fieldSampler->handle : VK_NULL_HANDLE});
+                    (image->second.images[0].aspect == VK_IMAGE_ASPECT_DEPTH_BIT ?
+                        resources.depthSampler->handle : resources.fieldSampler->handle) : VK_NULL_HANDLE});
         else if (const auto texture = resources.textures.find(name); texture != resources.textures.end())
             slots.push_back({name, nullptr, nullptr, texture->second.get(), true, false,
                              texture->second->sampler->handle});

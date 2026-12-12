@@ -36,6 +36,13 @@ ExperimentPass::ExperimentPass(const VulkanContext& gpu, VkDescriptorPool pool, 
         vkGetPhysicalDeviceProperties(gpu.physical, &properties);
         if (spec.outputs.size() > properties.limits.maxColorAttachments)
             invalid("Graphics outputs exceed the GPU color attachment limit");
+        if (!graphics_->depthTarget.empty()) {
+            depthAttachment_ = &resources.images.at(graphics_->depthTarget).images[0];
+            if (spec.outputs.empty())
+                extent_ = depthAttachment_->extent;
+            if (depthAttachment_->extent.width != extent_.width || depthAttachment_->extent.height != extent_.height)
+                invalid("Color and depth attachments must have equal dimensions");
+        }
         std::vector<VkFormat> formats;
         for (const auto& output : spec.outputs) {
             auto& color = resources.images.at(output);
@@ -45,11 +52,29 @@ ExperimentPass::ExperimentPass(const VulkanContext& gpu, VkDescriptorPool pool, 
             colors_.push_back(&color);
             formats.push_back(image.format);
         }
-        if (graphics_->depth)
+        if (graphics_->depth && !depthAttachment_) {
             depth_ = allocateImage(gpu, cleanup_, extent_, VK_FORMAT_D32_SFLOAT,
                        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+            depthAttachment_ = &depth_;
+        }
         pipeline_ = graphicsPipeline(gpu, pipelineLayout_, *graphics_, shaders.first,
                                      *shaders.fragment, layout, formats);
+        cleanup_.push([this] { vkDestroyPipeline(gpu_.device, pipeline_, nullptr); });
+        if (layout.materialBindings && !formats.empty()) {
+            auto transparent = *graphics_;
+            transparent.transparent = true;
+            transparentPipeline_ = graphicsPipeline(gpu, pipelineLayout_, transparent, shaders.first,
+                                                      *shaders.fragment, layout, formats, true);
+            cleanup_.push([this] { vkDestroyPipeline(gpu_.device, transparentPipeline_, nullptr); });
+        }
+        if (shaders.skyVertex) {
+            auto sky = *graphics_;
+            sky.skybox = true;
+            sky.cull = CullMode::none;
+            skyPipeline_ = graphicsPipeline(gpu, pipelineLayout_, sky, *shaders.skyVertex,
+                                            *shaders.skyFragment, {}, formats);
+            cleanup_.push([this] { vkDestroyPipeline(gpu_.device, skyPipeline_, nullptr); });
+        }
     } else {
         configureDispatch(manifest, spec, resources);
         DeletionQueue temporary;
@@ -64,8 +89,8 @@ ExperimentPass::ExperimentPass(const VulkanContext& gpu, VkDescriptorPool pool, 
         if (result != VK_SUCCESS && pipeline_)
             vkDestroyPipeline(gpu.device, pipeline_, nullptr);
         VK_CHECK(result);
+        cleanup_.push([this] { vkDestroyPipeline(gpu_.device, pipeline_, nullptr); });
     }
-    cleanup_.push([this] { vkDestroyPipeline(gpu_.device, pipeline_, nullptr); });
 }
 
 ExperimentPass::~ExperimentPass() = default;
@@ -134,8 +159,36 @@ void ExperimentPass::record(VkCommandBuffer commands, const Camera& camera, cons
             vkCmdPushConstants(commands, pipelineLayout_, layout.pushStages, 0, layout.pushBytes, &globals);
     };
     if (graphics_) {
-        beginGraphics(commands, colors_, depth_.image ? &depth_ : nullptr, *graphics_, extent_);
-        if (graphics_->sceneSource) {
+        beginGraphics(commands, colors_, depthAttachment_, *graphics_, extent_);
+        if (skyPipeline_) {
+            vkCmdBindPipeline(commands, bindPoint, skyPipeline_);
+            vkCmdDraw(commands, 3, 1, 0, 0);
+            vkCmdBindPipeline(commands, bindPoint, pipeline_);
+        }
+        if (layout.materialBindings) {
+            std::vector<const PbrDraw*> blended;
+            const auto draw = [&](const PbrDraw& item) {
+                vkCmdBindDescriptorSets(commands, bindPoint, pipelineLayout_, 1, 1, &item.material, 0, nullptr);
+                globals.object_index = item.object;
+                pushGlobals();
+                item.mesh->draw(commands, *item.primitive);
+            };
+            for (const auto& item : scene_->pbrDraws()) {
+                if (item.alpha != MeshAlphaMode::blend)
+                    draw(item);
+                else if (transparentPipeline_)
+                    blended.push_back(&item);
+            }
+            if (!blended.empty()) {
+                const auto view = camera.uniforms(static_cast<float>(extent_.width) / static_cast<float>(extent_.height)).view;
+                std::stable_sort(blended.begin(), blended.end(), [&](const PbrDraw* a, const PbrDraw* b) {
+                    return (view * glm::vec4(a->center, 1)).z < (view * glm::vec4(b->center, 1)).z;
+                });
+                vkCmdBindPipeline(commands, bindPoint, transparentPipeline_);
+                for (const auto* item : blended)
+                    draw(*item);
+            }
+        } else if (graphics_->sceneSource) {
             for (const auto* mesh : scene_->draws()) {
                 pushGlobals();
                 mesh->draw(commands);
@@ -150,6 +203,14 @@ void ExperimentPass::record(VkCommandBuffer commands, const Camera& camera, cons
         pushGlobals();
         vkCmdDispatch(commands, groups_[0], groups_[1], groups_[2]);
     }
+}
+
+void ExperimentPass::replaceTexture(const TextureAsset& before, const TextureAsset& after) {
+    for (auto& use : uses_)
+        if (use.texture == &before) {
+            use.texture = &after;
+            use.sampler = after.sampler->handle;
+        }
 }
 
 void ExperimentPass::preserve(const ExperimentPass& previous) {

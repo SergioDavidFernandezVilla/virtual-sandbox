@@ -22,6 +22,23 @@ An experiment frame waits for the GPU before reusing descriptors and UBOs that t
 
 A 2D pass reads scene world transforms and the orthographic camera. The CPU batcher sorts by layer and Z order, packs instances in bounded pages, and emits contiguous material and texture runs. The pass flushes each page before submission and reuses it after the experiment fence. Its vertex shader expands a procedural quad. Its fragment shader samples textures or evaluates analytic SDF coverage. A sampled compute target uses the same graph barrier path as other dependencies. The pass records timestamps alongside graphics and compute. [BatchRenderer2D.cpp](../src/sandbox/BatchRenderer2D.cpp), [Render2DPass.cpp](../src/sandbox/Render2DPass.cpp), [batch_2d.frag](../src/sandbox/batch_2d.frag).
 
+### Forward PBR pipeline
+
+The showcase uses dynamic rendering for a D32 directional shadow map and a
+linear RGBA16F scene. The graph transitions depth writes to fragment sampling
+using the depth aspect. Bloom runs as downsample and two blur passes over
+bounded half-resolution images. Tonemapping applies the ACES fit followed
+by one sRGB encoding into the UNORM DrawImage that presentation and readback share.
+
+[EnvironmentMaps](../src/sandbox/EnvironmentMaps.cpp) computes a cube map,
+diffuse irradiance, a per-roughness specular mip chain, and a BRDF lookup.
+The output views enter the frame graph as sampled external resources after
+the six-face and mip-range barriers. Cached environment maps are shared
+across resize and Play when the file version or procedural sun is unchanged.
+[MaterialBindings](../src/sandbox/MaterialBindings.cpp) owns immutable glTF
+material sets per mesh. [SceneGpu](../src/sandbox/SceneGpu.cpp) supplies live
+scene factors and the reverse-Z light-space transform independently.
+
 ## Reload and failure handling
 
 `SandboxRuntime` builds the new experiment before replacing the active one. It copies compatible parameters into the candidate and can reuse textures and binary buffers. The shader compiler reads dependency files from `glslc` and `slangc` and indexes each resolved file by the shader roots and stages that use it. The windowed watcher groups timestamp and size changes in one polling cycle. Shader-only changes recompile affected stages and reuse the other SPIR-V binaries. [SandboxRuntime.cpp](../src/sandbox/SandboxRuntime.cpp), [FileWatcher.cpp](../src/sandbox/FileWatcher.cpp), [ShaderCompiler.cpp](../src/sandbox/ShaderCompiler.cpp).
@@ -47,6 +64,11 @@ The editor and `scene_command` use `CommandBus`. Scene IDs survive serialization
 [Thumbnails](../src/rhi/Thumbnails.cpp) decodes visible PNG, JPEG and HDR files on a worker. The queue holds up to 32 pending requests and results. Each frame uploads at most two previews of up to 128 × 128 pixels. The 64-entry cache evicts the least recently used available entry. Every upload and ImGui draw pins its entry until the corresponding frame fence completes. Staging buffers belong to the uploading slot. Invalidated entries release their descriptors before image views and images. Backend replacement and shutdown join the worker and wait for the GPU before draining the cache.
 
 [TargetSelection](../src/editor/TargetSelection.cpp) keeps logical names. The editor requests sampling support at allocation, then resolves the physical side after the graph records. The normal planner prepares the selected fragment read after any final-image readback. [ImGuiLayer](../src/rhi/ImGuiLayer.cpp) updates only the descriptor of a completed frame slot, before the overlay records its binds. Replacement waits for the device and removes all viewport descriptors before destroying views. Editor-only composition shaders handle floating point and single-channel targets.
+
+The PBR Inspector uses the same two-column widgets and CommandBus as the
+existing entity controls. Render settings have document-level before/after
+values in the shared history. The temporary Play document receives a copy of
+the material, light and render settings.
 
 ## Local control
 

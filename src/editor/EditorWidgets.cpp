@@ -26,6 +26,33 @@ void field(const char* label) {
     ImGui::SetNextItemWidth(-FLT_MIN);
 }
 
+void renderSettings(SceneEditor& editor) {
+    if (!ImGui::CollapsingHeader("Environment & Post-processing", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (ImGui::IsItemToggledOpen())
+            editor.edit([](CommandBus& bus) { bus.finishPreview(PreviewSource::inspector); });
+        return;
+    }
+    Properties grid("render-settings");
+    if (!grid.open) return;
+    auto settings = editor.document->renderSettings;
+    const auto control = [&](const char* label, float& value, float step, float max) {
+        field(label);
+        ImGui::PushID(label);
+        const bool changed = ImGui::DragFloat("##value", &value, step, 0, max, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+        const bool finish = ImGui::IsItemDeactivatedAfterEdit() || (changed && !ImGui::IsItemActive());
+        if (changed)
+            editor.edit([&](CommandBus& bus) { bus.preview(PreviewSource::inspector, settings); });
+        if (finish)
+            editor.edit([](CommandBus& bus) { bus.finishPreview(PreviewSource::inspector); });
+        ImGui::PopID();
+    };
+    control("Environment", settings.environmentIntensity, 0.01f, 16);
+    control("Exposure", settings.exposure, 0.01f, 16);
+    control("Bloom Intensity", settings.bloomIntensity, 0.005f, 4);
+    control("Bloom Threshold", settings.bloomThreshold, 0.01f, 16);
+    control("Bloom Knee", settings.bloomKnee, 0.005f, 1);
+}
+
 void transform(SceneEditor& editor, SceneEntity& entity) {
     Properties grid("transform");
     if (!grid.open) return;

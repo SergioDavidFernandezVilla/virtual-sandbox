@@ -39,6 +39,8 @@ void ExperimentPass::descriptors(VkDescriptorPool pool, const Manifest& manifest
     if (layout.cameraBinding)
         add(layout.cameraBinding->binding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, layout.cameraBinding->stages);
 
+    if (layout.scenePbrBinding)
+        add(layout.scenePbrBinding->binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, layout.scenePbrBinding->stages);
     if (layout.sceneObjectsBinding)
         add(layout.sceneObjectsBinding->binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, layout.sceneObjectsBinding->stages);
     if (layout.sceneLightsBinding)
@@ -97,8 +99,14 @@ void ExperimentPass::descriptors(VkDescriptorPool pool, const Manifest& manifest
     VkPushConstantRange push{layout.pushStages, 0, layout.pushBytes};
     VkPipelineLayoutCreateInfo pipelineLayout{};
     pipelineLayout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pipelineLayout.setLayoutCount = 1;
-    pipelineLayout.pSetLayouts = &setLayout;
+    std::array<VkDescriptorSetLayout, 2> setLayouts{setLayout, VK_NULL_HANDLE};
+    if (layout.materialBindings) {
+        if (!scene_ || !scene_->materialLayout())
+            invalid("glTF material descriptors require pbr_environment");
+        setLayouts[1] = scene_->materialLayout();
+    }
+    pipelineLayout.setLayoutCount = layout.materialBindings ? 2 : 1;
+    pipelineLayout.pSetLayouts = setLayouts.data();
     pipelineLayout.pushConstantRangeCount = layout.pushBytes ? 1u : 0u;
     pipelineLayout.pPushConstantRanges = layout.pushBytes ? &push : nullptr;
     VK_CHECK(vkCreatePipelineLayout(gpu_.device, &pipelineLayout, nullptr, &pipelineLayout_));
@@ -127,8 +135,8 @@ void ExperimentPass::updateDescriptors() {
     std::vector<VkDescriptorBufferInfo> buffers;
     std::vector<VkWriteDescriptorSet> writes;
     images.reserve(uses_.size());
-    buffers.reserve(uses_.size() + 4);
-    writes.reserve(uses_.size() + 4);
+    buffers.reserve(uses_.size() + 5);
+    writes.reserve(uses_.size() + 5);
     const auto bufferWrite = [&](std::uint32_t binding, VkDescriptorType type, VkBuffer buffer, VkDeviceSize bytes) {
         buffers.push_back({buffer, 0, bytes});
         auto write = writeAt(binding, type);
@@ -164,6 +172,10 @@ void ExperimentPass::updateDescriptors() {
         bufferWrite(layout.paramBinding->binding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, params_.buffer, params_.bytes);
     if (layout.cameraBinding)
         bufferWrite(layout.cameraBinding->binding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, camera_.buffer, camera_.bytes);
+    if (layout.scenePbrBinding) {
+        const auto buffer = scene_->pbr();
+        bufferWrite(layout.scenePbrBinding->binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, buffer.buffer, buffer.range);
+    }
     if (layout.sceneObjectsBinding) {
         const auto buffer = scene_->objects();
         bufferWrite(layout.sceneObjectsBinding->binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, buffer.buffer, buffer.range);

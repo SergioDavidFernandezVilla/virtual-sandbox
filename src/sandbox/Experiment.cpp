@@ -1,5 +1,6 @@
 #include "sandbox/Experiment.hpp"
 #include "core/Telemetry.hpp"
+#include "sandbox/EnvironmentMaps.hpp"
 #include <algorithm>
 
 namespace vsb {
@@ -12,8 +13,12 @@ PassShaders compile(ShaderCompiler& compiler, const PassSpec& pass) try {
     }
     if (!pass.graphics)
         return {compiler.compile(pass.shader)};
-    return {compiler.compile(pass.graphics->vertex, ShaderStage::vertex),
-            &compiler.compile(pass.graphics->fragment, ShaderStage::fragment)};
+    const auto& vertex = compiler.compile(pass.graphics->vertex, ShaderStage::vertex);
+    const auto& fragment = compiler.compile(pass.graphics->fragment, ShaderStage::fragment);
+    if (pass.graphics->skyVertex.empty())
+        return {vertex, &fragment};
+    return {vertex, &fragment, &compiler.compile(pass.graphics->skyVertex, ShaderStage::vertex),
+            &compiler.compile(pass.graphics->skyFragment, ShaderStage::fragment)};
 } catch (ExperimentError& error) {
     error.detail.pass = pass.name;
     if (error.detail.code.empty()) error.detail.code = "shader_compile";
@@ -32,7 +37,7 @@ Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExt
     TextureCache& cache, const Experiment* previous, bool forceAssets, SceneDocument* scene, ShaderCompiler& compiler,
     Telemetry* telemetry)
     : draw(gpu, extent), name(manifest.name), camera(config), profiler(gpu, passNames(manifest)),
-      resources_([&] {
+      gpu_(gpu), cache_(cache), resources_([&] {
           const TelemetrySpan load(telemetry, "resource_load", manifest.name);
           return GpuResources(gpu, manifest, draw, cache, previous ? &previous->resources_ : nullptr, forceAssets);
       }()), graph_(manifest.graph) {
@@ -63,6 +68,11 @@ Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExt
         const TelemetrySpan load(telemetry, "resource_load", "scene_meshes");
         scene_ = std::make_unique<SceneGpu>(gpu, manifest, *scene);
     }
+    if (manifest.pbrEnvironment) {
+        environment_ = cache.environment(gpu, compiler, EnvironmentMaps::key(*scene), forceAssets);
+        for (std::size_t i = 0; i < environmentBindings.size(); ++i)
+            resources_.textures.emplace(environmentBindings[i], environment_->maps[i]);
+    }
     if (scene)
         for (const auto& id : scene->scene.orderedIds())
             if (const auto sprite = scene->scene.entity(id).sprite2D)
@@ -78,11 +88,22 @@ Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExt
         auto reflected = reflectShader(shaders.first, spec);
         if (shaders.fragment)
             reflected = mergeLayouts(std::move(reflected), reflectShader(*shaders.fragment, spec), spec);
+        if (shaders.skyVertex) {
+            const auto skyVertex = reflectShader(*shaders.skyVertex, spec);
+            const auto skyFragment = reflectShader(*shaders.skyFragment, spec);
+            if (!skyVertex.vertexInputs.empty() || !skyVertex.resources.empty() || skyVertex.pushBytes ||
+                skyVertex.cameraBinding || skyVertex.scenePbrBinding || skyVertex.sceneObjectsBinding ||
+                skyVertex.sceneLightsBinding || skyVertex.paramBinding || skyFragment.pushBytes)
+                throw ExperimentError({displayPath(spec.graphics->skyVertex), 0, "Unsupported skybox shader interface"});
+            reflected = mergeLayouts(std::move(reflected), skyFragment, spec);
+        }
         for (const auto& binding : reflected.resources)
             ++counts[binding.type];
-        if (!scene_ && (reflected.sceneObjectsBinding || reflected.sceneLightsBinding))
-            throw ExperimentError({displayPath(manifest.path), spec.line, "SceneObjects and SceneLights require a scene"});
+        if (!scene_ && (reflected.sceneObjectsBinding || reflected.sceneLightsBinding || reflected.scenePbrBinding))
+            throw ExperimentError({displayPath(manifest.path), spec.line, "Scene buffers require a scene"});
         if (reflected.sceneObjectsBinding)
+            ++counts[VK_DESCRIPTOR_TYPE_STORAGE_BUFFER];
+        if (reflected.scenePbrBinding)
             ++counts[VK_DESCRIPTOR_TYPE_STORAGE_BUFFER];
         if (reflected.sceneLightsBinding)
             ++counts[VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER];
@@ -116,8 +137,8 @@ Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExt
             meshes_.at(spec.graphics->mesh).get() : nullptr;
         passes.push_back(std::make_unique<ExperimentPass>(gpu, pool, manifest, spec, compile(compiler, spec),
             std::move(layouts[i]), resources_, extent, mesh, scene_.get(), scene));
-        if (passes.back()->depthImage().image)
-            executor_.depth.emplace(depthResource(spec), &passes.back()->depthImage());
+        if (auto* depth = passes.back()->depthImage())
+            executor_.depth.emplace(depthResource(spec), depth);
         for (auto& use : graph_.passes[i].uses) {
             for (const auto& binding : passes.back()->bindings()) {
                 if (binding.resource == use.resource && binding.alternate == use.alternate)
@@ -128,14 +149,40 @@ Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExt
 
 }
 
+void Experiment::refreshEnvironment() {
+    auto& document = scene_->document();
+    environmentPending_ = document.commands.previewing(PreviewSource::inspector) ||
+                          document.commands.previewing(PreviewSource::gizmo);
+    if (environmentPending_)
+        return;
+    // File versions are reloaded through SandboxRuntime so a failed asset reload keeps the active environment.
+    if (environment_->source.hdr && !document.renderSettings.hdr.empty())
+        return;
+    auto source = EnvironmentMaps::key(document);
+    if (source == environment_->source)
+        return;
+    ShaderCompiler compiler;
+    auto updated = cache_.environment(gpu_, compiler, std::move(source));
+    for (std::size_t i = 0; i < environmentBindings.size(); ++i) {
+        auto& texture = resources_.textures.at(environmentBindings[i]);
+        for (auto& pass : passes)
+            pass->replaceTexture(*texture, *updated->maps[i]);
+        texture = updated->maps[i];
+    }
+    environment_ = std::move(updated);
+}
+
 void Experiment::record(std::size_t slot, VkCommandBuffer commands, float delta, bool headless, bool advance) {
     const bool initialize = !rendered_ || explicitReset_;
     if (initialize) {
         resources_.reset(commands, explicitReset_, graph_, planner_, executor_);
         explicitReset_ = false;
     }
-    if (scene_)
+    if (scene_) {
+        if (environment_ && (environmentPending_ || scene_->needsFrame()))
+            refreshEnvironment();
         scene_->prepareFrame();
+    }
     profiler.begin(slot, commands);
     if (initialize || advance) {
         recordedFrame_ = static_cast<std::uint32_t>(simulationFrame_);
