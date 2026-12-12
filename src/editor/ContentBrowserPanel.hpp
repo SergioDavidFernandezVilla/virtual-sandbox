@@ -3,6 +3,7 @@
 #include "editor/AssetOps.hpp"
 #include "editor/EditorActions.hpp"
 #include <map>
+#include "editor/EditorLayout.hpp"
 #include <vector>
 
 namespace vsb {
@@ -35,6 +36,7 @@ private:
 
     std::filesystem::path root_, folder_, selected_, target_;
     AssetIndex index_;
+    AssetView view_;
     std::filesystem::path scope_, cachedFolder_;
     std::weak_ptr<const AssetListing> cached_;
     std::string cachedFilter_;

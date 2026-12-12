@@ -23,17 +23,19 @@
 
 namespace vsb {
 namespace {
-ImFont* loadEditorFont(ImFontAtlas& atlas, float size, float density, bool heading) {
+ImFont* loadEditorFont(ImFontAtlas& atlas, float size, float density, editorTheme::Font role) {
+    const bool heading = role == editorTheme::Font::heading || role == editorTheme::Font::strong;
+    const bool mono = role == editorTheme::Font::mono;
 #ifdef _WIN32
     wchar_t windows[MAX_PATH]{};
     const auto length = GetSystemWindowsDirectoryW(windows, MAX_PATH);
     const auto directory = length && length < MAX_PATH ? std::filesystem::path(windows) / "Fonts" : std::filesystem::path{};
-    const auto font = directory.empty() ? directory : directory / (heading ? "seguisb.ttf" : "segoeui.ttf");
+    const auto font = directory.empty() ? directory : directory / (mono ? "consola.ttf" : heading ? "seguisb.ttf" : "segoeui.ttf");
 #elif defined(__APPLE__)
-    const std::filesystem::path font = heading ? "/System/Library/Fonts/Supplemental/Arial Bold.ttf" :
+    const std::filesystem::path font = mono ? "/System/Library/Fonts/Monaco.ttf" : heading ? "/System/Library/Fonts/Supplemental/Arial Bold.ttf" :
         "/System/Library/Fonts/Supplemental/Arial.ttf";
 #else
-    const std::filesystem::path font = heading ? "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" :
+    const std::filesystem::path font = mono ? "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf" : heading ? "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" :
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
 #endif
     ImFontConfig config;
@@ -61,11 +63,11 @@ void applyEditorTheme(float scale) {
     style.FrameRounding = 4;
     style.TabRounding = 3;
     style.ScrollbarRounding = 4;
-    style.WindowBorderSize = 1;
-    style.ChildBorderSize = 1;
+    style.WindowBorderSize = 0;
+    style.ChildBorderSize = 0;
     style.PopupBorderSize = 1;
     style.TabBarBorderSize = 1;
-    style.TabBarOverlineSize = 2;
+    style.TabBarOverlineSize = 1;
     style.DockingSeparatorSize = 2;
     style.DisabledAlpha = 0.68f;
     style.WindowMinSize = {96, 64};
@@ -74,14 +76,15 @@ void applyEditorTheme(float scale) {
     colors[ImGuiCol_Text] = text;
     colors[ImGuiCol_TextDisabled] = secondary;
     colors[ImGuiCol_WindowBg] = colors[ImGuiCol_TabDimmed] = panel;
-    colors[ImGuiCol_ChildBg] = colors[ImGuiCol_DockingEmptyBg] = canvas;
+    colors[ImGuiCol_ChildBg] = panel;
+    colors[ImGuiCol_DockingEmptyBg] = canvas;
     colors[ImGuiCol_PopupBg] = colors[ImGuiCol_MenuBarBg] = elevated;
     colors[ImGuiCol_Border] = border;
     colors[ImGuiCol_Separator] = colors[ImGuiCol_TableBorderLight] = separator;
     colors[ImGuiCol_SeparatorHovered] = inactiveFocus;
     colors[ImGuiCol_SeparatorActive] = focus;
     colors[ImGuiCol_TableBorderStrong] = border;
-    colors[ImGuiCol_DockingPreview] = rgb(0x8CA8C4, 0.65f);
+    colors[ImGuiCol_DockingPreview] = rgb(0x86A5C1, 0.65f);
     colors[ImGuiCol_TitleBg] = colors[ImGuiCol_TitleBgCollapsed] = panel;
     colors[ImGuiCol_TitleBgActive] = elevated;
     colors[ImGuiCol_Button] = colors[ImGuiCol_FrameBg] = field;
@@ -102,8 +105,8 @@ void applyEditorTheme(float scale) {
     colors[ImGuiCol_Header] = selection;
     colors[ImGuiCol_HeaderHovered] = colors[ImGuiCol_ButtonHovered] = colors[ImGuiCol_TabHovered] =
         colors[ImGuiCol_FrameBgHovered] = hovered;
-    colors[ImGuiCol_HeaderActive] = colors[ImGuiCol_ButtonActive] = colors[ImGuiCol_FrameBgActive] = rgb(0x426589);
-    colors[ImGuiCol_TextSelectedBg] = rgb(0x8CA8C4, 0.30f);
+    colors[ImGuiCol_HeaderActive] = colors[ImGuiCol_ButtonActive] = colors[ImGuiCol_FrameBgActive] = selection;
+    colors[ImGuiCol_TextSelectedBg] = rgb(0x86A5C1, 0.30f);
 }
 
 void checkBackend(VkResult result) {
@@ -258,8 +261,10 @@ void ImGuiLayer::refreshScale() {
     auto& io = ImGui::GetIO();
     io.FontDefault = nullptr;
     io.Fonts->Clear();
-    io.FontDefault = loadEditorFont(*io.Fonts, std::round(editorTheme::bodySize * scale), density, false);
-    loadEditorFont(*io.Fonts, std::round(editorTheme::headingSize * scale), density, true);
+    io.FontDefault = loadEditorFont(*io.Fonts, std::round(editorTheme::bodySize * scale), density, editorTheme::Font::regular);
+    loadEditorFont(*io.Fonts, std::round(editorTheme::headingSize * scale), density, editorTheme::Font::heading);
+    loadEditorFont(*io.Fonts, std::round(editorTheme::bodySize * scale), density, editorTheme::Font::strong);
+    loadEditorFont(*io.Fonts, std::round(14.f * scale), density, editorTheme::Font::mono);
     applyEditorTheme(scale);
     uiScale_ = scale;
     pixelDensity_ = density;

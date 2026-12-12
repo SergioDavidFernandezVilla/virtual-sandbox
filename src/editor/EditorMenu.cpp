@@ -3,9 +3,12 @@
 #include "sandbox/SandboxRuntime.hpp"
 #include "core/PathText.hpp"
 #include <imgui_internal.h>
+#include "editor/EditorIcons.hpp"
+#include "core/Report.hpp"
+#include <format>
 
 namespace vsb {
-void EditorWorkspace::menu(Experiment* experiment, const std::string& title, const RuntimeIssue* issue,
+void EditorWorkspace::menu(const Report& report, Experiment* experiment, const std::string& title, const RuntimeIssue* issue,
                            const TcpStatus* listener, bool mcp, std::optional<EditorAction>& action) {
     if (!ImGui::BeginMainMenuBar())
         return;
@@ -32,12 +35,12 @@ void EditorWorkspace::menu(Experiment* experiment, const std::string& title, con
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Edit")) {
-        const auto* bus = scene_.document ? &scene_.document->commands : nullptr;
-        const auto undo = bus && bus->can_undo() ? "Undo " + std::string(bus->undoLabel()) : "Undo";
-        const auto redo = bus && bus->can_redo() ? "Redo " + std::string(bus->redoLabel()) : "Redo";
-        if (ImGui::MenuItem(undo.c_str(), "Ctrl+Z", false, bus && bus->can_undo()))
+        const auto& bus = scene_.history();
+        const auto undo = bus.can_undo() ? "Undo " + std::string(bus.undoLabel()) : "Undo";
+        const auto redo = bus.can_redo() ? "Redo " + std::string(bus.redoLabel()) : "Redo";
+        if (ImGui::MenuItem(undo.c_str(), "Ctrl+Z", false, bus.can_undo()))
             scene_.edit([](CommandBus& commands) { commands.undo(); });
-        if (ImGui::MenuItem(redo.c_str(), "Ctrl+Y", false, bus && bus->can_redo()))
+        if (ImGui::MenuItem(redo.c_str(), "Ctrl+Y", false, bus.can_redo()))
             scene_.edit([](CommandBus& commands) { commands.redo(); });
         ImGui::EndMenu();
     }
@@ -80,57 +83,85 @@ void EditorWorkspace::menu(Experiment* experiment, const std::string& title, con
             action = EditorAction{EditorActionKind::capture};
         ImGui::EndMenu();
     }
-    const auto* issueLabel = issue && issue->reload ? "Reload failed" : "Load failed";
-    const auto mcpLabel = mcpStatusText(listener, mcp) + "###mcp-status";
-    const auto buttonWidth = [](const char* label) {
-        return ImGui::CalcTextSize(label, nullptr, true).x + 2 * ImGui::GetStyle().FramePadding.x +
-               ImGui::GetStyle().ItemSpacing.x;
+    const auto bar = [](ImGuiDir dir, const char* id) {
+        constexpr auto flags = ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoScrollbar;
+        return ImGui::BeginViewportSideBar(id, ImGui::GetMainViewport(), dir, ImGui::GetFrameHeight(), flags)
+            && ImGui::BeginMenuBar();
     };
-    float statusWidth = buttonWidth(mcpLabel.c_str());
-    if (issue)
-        statusWidth += buttonWidth(issueLabel) + buttonWidth("Retry");
-
-    if (!issue && ImGui::GetTime() < recoveredUntil_)
-        statusWidth += buttonWidth("Render ready");
-    const auto status = [&] {
-        if (issue) {
-            if (editorTheme::statusButton(issueLabel, editorTheme::error)) {
-                showTray(ShaderErrors);
-            }
-            ImGui::SetItemTooltip("%s", pathText(issue->path).c_str());
-            if (ImGui::SmallButton("Retry"))
-                action = EditorAction{issue->reload ? EditorActionKind::reload : EditorActionKind::loadExperiment, issue->path};
+    const float width = ImGui::GetWindowWidth();
+    const float start = width * .5f - 2 * (ImGui::GetFrameHeight()+editorTheme::units(3))
+                        - 1.5f * ImGui::GetStyle().ItemSpacing.x;
+    const bool separate = ImGui::GetCursorPosX() > start;
+    if (separate) ImGui::EndMainMenuBar();
+    if (!separate || bar(ImGuiDir_Up, "##Transport")) {
+        ImGui::SetCursorPosX(start);
+        const auto mode = viewport.mode;
+        const bool edit = mode == Playback::edit, paused = mode == Playback::paused;
+        const auto& history = scene_.history();
+        const bool busy = viewport.jobBusy || history.previewing(PreviewSource::inspector) ||
+                          history.previewing(PreviewSource::gizmo);
+        const auto control = [&](Icon icon, const char* hint, Transport request, bool enabled) {
+            ImGui::BeginDisabled(!experiment || !enabled);
+            if (iconButton(icon,hint)) viewport.request = request;
+            ImGui::EndDisabled();
+        };
+        control(Icon::play, paused ? "Resume" : "Play", paused ? Transport::resume : Transport::start,
+                paused || (edit && !busy));
+        control(Icon::pause, "Pause", Transport::pause, !edit && !paused);
+        control(Icon::step, "Step +1", Transport::step, paused);
+        control(Icon::stop, "Stop", Transport::stop, !edit);
+        if (!edit)
+            ImGui::TextColored(editorTheme::connected, "%s", paused ? "Paused (temporary)" : "Play (temporary)");
+        if (ImGui::GetContentRegionAvail().x > editorTheme::units(100)) {
+            ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), width-ImGui::CalcTextSize(title.c_str()).x-16));
+            ImGui::TextDisabled("%s", title.c_str());
+            ImGui::SetItemTooltip("%s", title.c_str());
         }
-        if (editorTheme::statusButton(mcpLabel.c_str(), mcpStatusColor(listener, mcp))) {
-            showTray(Mcp);
-        }
-        if (!issue && ImGui::GetTime() < recoveredUntil_)
-            ImGui::TextColored(editorTheme::connected, "Render ready");
-    };
-
-    const bool separateStatus = ImGui::GetContentRegionAvail().x < statusWidth + ImGui::GetStyle().ItemSpacing.x;
-    ImGui::Separator();
-    const float edge = ImGui::GetWindowWidth()-statusWidth-editorTheme::units(16);
-    if (!separateStatus) ImGui::PushClipRect(ImGui::GetWindowPos(),{edge,ImGui::GetFrameHeight()},true);
-    ImGui::TextDisabled("%s", title.c_str());
-    ImGui::SetItemTooltip("%s",title.c_str());
-    if (!separateStatus) {
-        ImGui::PopClipRect();
-        ImGui::SetCursorPosX(edge);
-        status();
+        if (separate) ImGui::EndMenuBar();
+        else ImGui::EndMainMenuBar();
     }
-    ImGui::EndMainMenuBar();
-    if (!separateStatus)
-        return;
+    if (separate) ImGui::End();
 
-    constexpr auto flags = ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
-                           ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoScrollbar;
-    if (ImGui::BeginViewportSideBar("##EditorStatus", ImGui::GetMainViewport(), ImGuiDir_Up, ImGui::GetFrameHeight(), flags) &&
-        ImGui::BeginMenuBar()) {
-        status();
+    if (bar(ImGuiDir_Down,"##EditorStatus")) {
+        const auto& status = viewport.status;
+        auto label = mcpStatusText(listener,mcp);
+        if (status.job) label = std::format("MCP  {}/{}",status.job->completed,status.job->total);
+        const float right = width-ImGui::CalcTextSize(label.c_str()).x-editorTheme::units(24);
+        float edge = right;
+        if (experiment && width > editorTheme::units(680)) {
+            editorTheme::Typeface mono(editorTheme::Font::mono);
+            const auto extent = experiment->draw.extent;
+            auto metrics = std::format("{}x{}   {:.0f} FPS",extent.width,extent.height,ImGui::GetIO().Framerate);
+            if (width > editorTheme::units(940)) {
+                const auto mib = [](auto bytes) { return std::to_string(bytes >> 20)+" MiB"; };
+                metrics += std::format("    VRAM {}   RSS {}",
+                    status.memory.available ? mib(status.memory.used) : "-",
+                    status.rss ? mib(*status.rss) : "-");
+            }
+            edge -= ImGui::CalcTextSize(metrics.c_str()).x+editorTheme::units(20);
+            ImGui::SetCursorPosX(edge);
+            ImGui::TextDisabled("%s",metrics.c_str());
+        }
+        ImGui::SetCursorPosX(right);
+        if (editorTheme::statusButton((label+"###mcp-status").c_str(),mcpStatusColor(listener,mcp))) showTray(Mcp);
+        ImGui::SetCursorPosX(editorTheme::units(8));
+        if (issue) {
+            if (editorTheme::statusButton(issue->reload ? "Reload failed" : "Load failed",editorTheme::error))
+                showTray(ShaderErrors);
+            ImGui::SetItemTooltip("%s",pathText(issue->path).c_str());
+            if (ImGui::SmallButton("Retry"))
+                action = EditorAction{issue->reload ? EditorActionKind::reload : EditorActionKind::loadExperiment,issue->path};
+        } else {
+            const auto message = report.logs.latest();
+            const auto p = ImGui::GetWindowPos();
+            ImGui::PushClipRect(p,{p.x+edge-10,p.y+ImGui::GetWindowHeight()},true);
+            ImGui::TextDisabled("%s",ImGui::GetTime()<recoveredUntil_ ? "Render ready" :
+                message.empty() ? "Ready" : message.c_str());
+            ImGui::PopClipRect();
+        }
         ImGui::EndMenuBar();
     }
     ImGui::End();
 }
-
 }

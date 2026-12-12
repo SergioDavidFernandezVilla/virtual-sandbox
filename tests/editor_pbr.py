@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from editor_play import find_window, user
+from editor_play import find_window, user, PLAY, STOP, VIEW, INSPECTOR, RESET_LAYOUT
 from mcp_jobs import Client
 from pbr_smoke import ROOT, SHOWCASE, render, validation_env, validation_log
 from render_smoke import pixels
@@ -64,7 +64,7 @@ def exercise(hwnd, client, output):
             time.sleep(.24)
             # The combo background is opaque over the scene when the popup is open.
             rows = capture("selector")[2]
-            if tuple(rows[143][430*4:430*4+3]) != (35, 40, 48):
+            if tuple(rows[143][394*4:394*4+3]) != (41, 45, 51):
                 return
         raise AssertionError("View target popup did not close")
 
@@ -96,8 +96,13 @@ def exercise(hwnd, client, output):
     select(0)
     baseline = final("readback-final")
     assert baseline == intermediate
+    click(431, 65)  # XZ grid
+    click(475, 65)  # HUD
+    assert final("readback-overlays-off") == baseline
+    click(431, 65)
+    click(475, 65)
 
-    click(88, 220)  # Polished copper in the default Outliner.
+    click(88, 235)  # Polished copper in the default Outliner.
     shot("inspector-before")
     old = state()["scene"]
     drag(1130, 450, 75)  # Roughness in the PBR Material grid.
@@ -110,34 +115,75 @@ def exercise(hwnd, client, output):
     call("scene_command", ops=[{"op": "redo"}])
     assert final("readback-redone") == modified
 
-    click(236, 65)
+    click(*PLAY)
     time.sleep(.5)
     assert state()["frame"] > 2
     blocked = call("scene_command", error=True, ops=[{"op": "undo"}])
     assert blocked["code"] == "play_active", blocked
     drag(1110, 450, 45)
     assert state()["scene"]["dirty"] and state()["scene"]["undo_depth"] == 1
-    click(300, 65)
+    click(*STOP)
     time.sleep(.4)
     assert state()["scene"] == changed and final("readback-after-stop") == modified
     call("scene_command", ops=[{"op": "undo"}])
 
-    click(1264, 34)  # Hide Inspector before resetting the workspace.
-    click(84, 12)
-    click(111, 238)  # View -> Reset Layout
+    click(*VIEW)
+    click(*INSPECTOR)
+    shot("hidden-inspector")
+    assert state()["resolution"][0] > baseline[0]
+    click(*VIEW)
+    click(*RESET_LAYOUT)  # View -> Reset Layout
     time.sleep(.7)
+    assert tuple(state()["resolution"]) == baseline[:2]
+    click(1122, 590)  # List
+    shot("assets-list")
+    click(1086, 590)  # Grid
     for _ in range(2):
         click(100, 590)  # Experiments scope, with PNG and HDR thumbnails.
         time.sleep(.4)
         click(32, 590)  # Project scope.
     click(100, 590)
     time.sleep(.9)
-    click(88, 220)
-    shot("pbr-showcase-editor")
-    rows = pixels(output / "pbr-showcase-editor.png")[2]
-    thumbnail = {bytes(row[4*x:4*x+3]) for row in rows[615:646] for x in range(231, 276)}
+    click(88, 235)
+    shot("pbr-grid-selected")
+    click(22, 92)
+    shot("pbr-environment-camera")
+    rows = pixels(output / "pbr-grid-selected.png")[2]
+    thumbnail = {bytes(row[4*x:4*x+3]) for row in rows[611:644] for x in range(249, 280)}
     assert len(thumbnail) > 10, "The Assets tray did not draw the image thumbnail"
     assert not state()["scene"]["dirty"]
+
+    # A drag on a session field is one undo step and does not dirty the scene.
+    def session_drag(y, key):
+        before = state()
+        drag(1070, y, 32)
+        edited = state()
+        assert edited[key] != before[key], key
+        assert edited["scene"]["undo_depth"] == before["scene"]["undo_depth"] + 1
+        assert not edited["scene"]["dirty"]
+        call("scene_command", ops=[{"op": "undo"}])
+        assert state()[key] == before[key]
+
+    session_drag(260, "camera")
+    click(960, 394)  # bloom_horizontal
+    session_drag(420, "passes")
+    camera = state()["camera"]
+    click(866, 104)  # Orientation +Y
+    aligned = state()["camera"]
+    assert aligned["target"] == camera["target"] and aligned["fov"] == camera["fov"]
+    assert aligned["pos"][1] > aligned["target"][1]
+    assert all(aligned["pos"][i] == aligned["target"][i] for i in (0, 2))
+    click(1060, 343)  # Reset Camera
+    assert state()["camera"] == camera
+    assert final("readback-restored") == baseline
+
+    window_resize(-700, -320)
+    click(*VIEW)
+    click(*RESET_LAYOUT)
+    time.sleep(.7)
+    assert capture("compact")[:2] == (580, 400)
+    assert min(state()["resolution"]) >= 16
+    assert not call("get_gpu_timings")["validation_errors"]
     return baseline
 
 
@@ -191,7 +237,7 @@ def main():
         width, height, rows = baseline
         assert rows == render(exe, output, "pbr-headless-match", project / "scene.vsb.toml", (width, height))
         print(f"PBR window/headless RGBA at {width}x{height}: {hashlib.sha256(b''.join(rows)).hexdigest()}")
-        print(f"Window capture: {output / 'pbr-showcase-editor.png'}")
+        print(f"Window capture: {output / 'pbr-grid-selected.png'}")
 
 
 if __name__ == "__main__":

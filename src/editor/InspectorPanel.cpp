@@ -5,74 +5,13 @@
 #include "editor/ContentBrowserPanel.hpp"
 #include "sandbox/Experiment.hpp"
 #include <imgui.h>
-#include <cstring>
+#include "editor/EditorTheme.hpp"
 #include <fstream>
 #include <glm/gtc/type_ptr.hpp>
 
 namespace vsb {
 namespace fs = std::filesystem;
 namespace {
-template<class T, class Widget>
-void edit(std::byte* data, Widget widget) {
-    T value{};
-    std::memcpy(&value, data, sizeof(value));
-    if (widget(value))
-        std::memcpy(data, &value, sizeof(value));
-}
-
-void drawControl(ExperimentPass& pass, const ParamMember& member) {
-    auto* data = pass.paramData(member);
-    const auto* label = member.name.c_str();
-    switch (member.kind) {
-    case ParamKind::boolean:
-        edit<std::uint32_t>(data, [label](std::uint32_t& value) {
-            bool checked = value != 0;
-            const bool changed = ImGui::Checkbox(label, &checked);
-            value = checked;
-            return changed;
-        });
-        break;
-    case ParamKind::integer:
-        edit<std::int32_t>(data, [label](auto& value) { return ImGui::InputScalar(label, ImGuiDataType_S32, &value); });
-        break;
-    case ParamKind::unsignedInteger:
-        edit<std::uint32_t>(data, [label](auto& value) { return ImGui::InputScalar(label, ImGuiDataType_U32, &value); });
-        break;
-    case ParamKind::floating:
-        edit<float>(data, [label](float& value) { return ImGui::DragFloat(label, &value, 0.01f); });
-        break;
-    default: {
-        std::array<float, 4> values{};
-        std::memcpy(values.data(), data, member.size);
-        if (ImGui::DragScalarN(label, ImGuiDataType_Float, values.data(),
-                static_cast<int>(member.size / sizeof(float)), 0.01f))
-            std::memcpy(data, values.data(), member.size);
-        break;
-    }
-    }
-}
-
-void cameraControlsPanel(Camera& camera, std::string& error) {
-    auto config = camera.state();
-    bool changed = ImGui::DragFloat3("Position", glm::value_ptr(config.position), 0.05f);
-    changed |= ImGui::DragFloat3("Target", glm::value_ptr(config.target), 0.05f);
-    changed |= ImGui::SliderFloat("FOV", &config.fovDegrees, 1.0f, 175.0f, "%.1f deg");
-    if (changed) {
-        try {
-            camera.update(config);
-            error.clear();
-        } catch (const std::exception& failure) {
-            error = failure.what();
-        }
-    }
-    if (ImGui::SmallButton("Reset Camera")) {
-        camera.reset();
-        error.clear();
-    }
-    if (!error.empty())
-        ImGui::TextWrapped("%s", error.c_str());
-}
-
 bool textFile(const fs::path& path) {
     const auto extension = path.extension();
     return extension == ".toml" || extension == ".comp" || extension == ".vert" ||
@@ -84,7 +23,7 @@ void InspectorPanel::outliner(const std::string& title, Experiment* experiment, 
     const ContentBrowserPanel& browser, bool& visible, std::optional<EditorAction>& action) {
     if (!visible)
         return;
-    if (ImGui::Begin("Outliner", &visible)) {
+    if (ImGui::Begin("Outliner", nullptr)) {
         if (scene.document) {
             if (!ImGui::BeginTabBar("##outliner-tabs")) {
                 ImGui::End();
@@ -147,6 +86,7 @@ void InspectorPanel::inspectFile(const fs::path& root, const fs::path& selection
     if (selection.empty())
         return;
     ImGui::SeparatorText("Selected Asset");
+    editorTheme::Typeface mono(editorTheme::Font::mono);
     ImGui::TextWrapped("%s", pathText(selection).c_str());
     std::error_code error;
     const auto resolved = AssetOps::resolve(root, selection);
@@ -184,11 +124,10 @@ void InspectorPanel::inspectFile(const fs::path& root, const fs::path& selection
 
 void InspectorPanel::draw(Experiment* experiment, const ContentBrowserPanel& browser, SceneEditor& scene, bool& visible) {
     if (!visible) {
-        if (scene.document)
-            scene.document->commands.cancelPreview(PreviewSource::inspector);
+        scene.history().cancelPreview(PreviewSource::inspector);
         return;
     }
-    if (ImGui::Begin("Inspector", &visible)) {
+    if (ImGui::Begin("Inspector", nullptr)) {
         scene.pbrInspector = experiment && experiment->graph().resources.contains("environment_cube");
         if (scene.document && scene.document->scene.contains(scene.selected)) {
             if (experiment) assetDrop(scene,*experiment,false);
@@ -202,30 +141,10 @@ void InspectorPanel::draw(Experiment* experiment, const ContentBrowserPanel& bro
         if (!scene.error.empty())
             ImGui::TextWrapped("%s", scene.error.c_str());
         if (experiment && (!scene.document || scene.selected.empty() || !pass_.empty())) {
-            ImGui::SeparatorText("Camera");
-            cameraControlsPanel(experiment->camera, error_);
-            ImGui::SeparatorText("Parameters");
-            bool reflected = false;
-            for (auto& pass : experiment->passes) {
-                if (pass->layout.members.empty())
-                    continue;
-                reflected = true;
-                if (pass->name == pass_)
-                    ImGui::SetNextItemOpen(true, ImGuiCond_Always);
-                if (ImGui::TreeNode(pass->name.c_str())) {
-                    for (const auto& member : pass->layout.members) {
-                        drawControl(*pass, member);
-                        if (ImGui::IsItemEdited())
-                            experiment->invalidate();
-                    }
-                    ImGui::TreePop();
-                }
-            }
-            if (!reflected)
-                ImGui::TextDisabled("This experiment has no reflected parameters.");
+            widgets::experimentControls(scene,*experiment,pass_.c_str());
         }
-    } else if (scene.document) {
-        scene.document->commands.cancelPreview(PreviewSource::inspector);
+    } else {
+        scene.history().cancelPreview(PreviewSource::inspector);
     }
     ImGui::End();
 }

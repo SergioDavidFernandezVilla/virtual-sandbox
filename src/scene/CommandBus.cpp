@@ -139,7 +139,7 @@ std::vector<std::string> CommandBus::execute(const BatchCommand& ops) {
 
 void CommandBus::commit(Entry entry) {
     entry.before = current_;
-    entry.after = ++serial_;
+    entry.after = entry.replay ? current_ : ++serial_;
     current_ = entry.after;
     redo_.clear();
     if (capacity_) {
@@ -165,6 +165,7 @@ bool CommandBus::undo() {
         return false;
     auto& entry = undo_.back();
     prepareHistory(entry, true);
+    if (entry.restore) entry.restore();
     for (auto it = entry.changes.rbegin(); it != entry.changes.rend(); ++it)
         apply(it->after, it->before);
     if (entry.render) *renderSettings_ = entry.render->first;
@@ -180,6 +181,7 @@ bool CommandBus::redo() {
         return false;
     auto& entry = redo_.back();
     prepareHistory(entry, false);
+    if (entry.replay) entry.replay();
     for (const auto& change : entry.changes)
         apply(change.before, change.after);
     if (entry.render) *renderSettings_ = entry.render->second;
@@ -212,7 +214,7 @@ void CommandBus::preview(PreviewSource source, const SetLight& edit) {
 }
 
 void CommandBus::previewEdit(PreviewSource source, const std::string& id, const SceneOp& op, std::string_view label) {
-    if (renderPreview_) cancelPreview();
+    if (session_ || renderPreview_) cancelPreview();
     if (preview_ && (preview_->source != source || preview_->before.identity.id != id || preview_->label != label))
         cancelPreview();
     auto change = perform(op);
@@ -224,14 +226,30 @@ void CommandBus::preview(PreviewSource source, const RenderSettings& value) {
     if (!renderSettings_)
         throw std::logic_error("Render settings require a scene document");
     validateRenderSettings(value);
-    if (preview_ || (renderPreview_ && renderPreview_->first != source))
+    if (session_ || preview_ || (renderPreview_ && renderPreview_->first != source))
         cancelPreview();
     if (!renderPreview_)
         renderPreview_.emplace(source, *renderSettings_);
     *renderSettings_ = value;
 }
 
+void CommandBus::previewSession(std::string label, Action restore, Action apply) {
+    if (preview_ || renderPreview_) cancelPreview();
+    if (session_ && session_->label != label) finishPreview(PreviewSource::inspector);
+    apply();
+    if (!session_) {
+        session_.emplace();
+        session_->label = std::move(label);
+        session_->restore = std::move(restore);
+    }
+    session_->replay = std::move(apply);
+}
+
 void CommandBus::finishPreview(PreviewSource source) {
+    if (source == PreviewSource::inspector && session_) {
+        commit(std::move(*session_));
+        session_.reset();
+    }
     if (renderPreview_ && renderPreview_->first == source) {
         if (renderPreview_->second != *renderSettings_) {
             Entry entry;
@@ -254,6 +272,10 @@ void CommandBus::finishPreview(PreviewSource source) {
 }
 
 void CommandBus::cancelPreview() {
+    if (session_) {
+        session_->restore();
+        session_.reset();
+    }
     if (renderPreview_) {
         *renderSettings_ = std::move(renderPreview_->second);
         renderPreview_.reset();

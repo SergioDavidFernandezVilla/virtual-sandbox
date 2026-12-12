@@ -13,6 +13,13 @@
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <chrono>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <dwmapi.h>
+#endif
 
 namespace vsb {
 namespace {
@@ -41,6 +48,15 @@ SDL_Window* openWindow(VkExtent2D extent, DeletionQueue& cleanup) {
     if (!window)
         throw std::runtime_error(SDL_GetError());
     cleanup.push([window] { SDL_DestroyWindow(window); });
+#ifdef _WIN32
+    if (auto hwnd = static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(window),
+            SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr))) {
+        const BOOL dark = TRUE;
+        constexpr DWORD immersiveDarkMode = 20; // DWMWA_USE_IMMERSIVE_DARK_MODE on recent SDKs
+        if (DwmSetWindowAttribute(hwnd, immersiveDarkMode, &dark, sizeof dark) == E_INVALIDARG)
+            DwmSetWindowAttribute(hwnd, 19, &dark, sizeof dark);
+    }
+#endif
     SDL_SetWindowMinimumSize(window, 580, 400);
     return window;
 }

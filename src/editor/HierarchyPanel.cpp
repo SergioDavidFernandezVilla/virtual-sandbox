@@ -1,6 +1,9 @@
 #include "editor/EditorIcons.hpp"
 #include "editor/HierarchyPanel.hpp"
 #include <imgui.h>
+#include "editor/AssetIndex.hpp"
+#include "editor/EditorTheme.hpp"
+#include "core/PathText.hpp"
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 
@@ -44,11 +47,15 @@ void HierarchyPanel::node(SceneEditor& editor, const std::string& id) {
         ImGui::SetNextItemOpen(true);
     const float u = ImGui::GetFontSize();
     const auto pos = ImGui::GetCursorScreenPos();
+    const float right = pos.x+ImGui::GetContentRegionAvail().x;
+    ImGui::PushClipRect(pos,{right-1.7f*u,pos.y+u+6},true);
     const bool open = ImGui::TreeNodeEx("##entity", flags, "      %s", entity.identity.name.c_str());
+    ImGui::PopClipRect();
     const auto icon = entity.mesh ? Icon::mesh : entity.light ? Icon::light : entity.sprite2D ? Icon::sprite :
                       kids.empty() ? Icon::node : Icon::folder;
     drawIcon(icon,{pos.x+1.85f*u,pos.y+.5f*u},ImGui::GetColorU32(entity.light ?
         ImVec4{1,.79f,.46f,1} : ImVec4{.59f,.79f,.94f,1}));
+    ImGui::SetItemTooltip("%s",entity.identity.name.c_str());
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
         editor.select(id);
     if (ImGui::BeginDragDropSource()) {
@@ -71,6 +78,24 @@ void HierarchyPanel::node(SceneEditor& editor, const std::string& id) {
             pending_ = DeleteEntity{id};
         ImGui::EndPopup();
     }
+    ImGui::SameLine();
+    ImGui::SetCursorScreenPos({right-1.55f*u,pos.y});
+    if (entity.mesh || entity.sprite2D) {
+        const bool visible = (entity.mesh && entity.mesh->visible) || (entity.sprite2D && entity.sprite2D->visible);
+        if (ImGui::InvisibleButton("##visibility",{1.5f*u,u})) {
+            if (entity.mesh) visibility_.push_back(SetMesh{id,MeshEdit{{},{},!visible}});
+            if (auto sprite = entity.sprite2D) {
+                sprite->visible = !visible;
+                visibility_.push_back(SetSprite2D{id,*sprite});
+            }
+        }
+        drawIcon(visible ? Icon::eye : Icon::hidden,{right-.8f*u,pos.y+.5f*u},
+            ImGui::GetColorU32(ImGui::IsItemHovered() ? editorTheme::text : editorTheme::secondary));
+        ImGui::SetItemTooltip("%s",visible ? "Hide" : "Show");
+    } else {
+        ImGui::TextDisabled(" -");
+        ImGui::SetItemTooltip("No visibility property");
+    }
     if (open) {
         for (const auto& kid : kids)
             node(editor, kid);
@@ -88,7 +113,42 @@ void HierarchyPanel::draw(SceneEditor& editor) {
         editor.select({});
     ImGui::SameLine();
     if (ImGui::Button("+ Entity"))
-        pending_ = child({}, "Entity");
+        ImGui::OpenPopup("Create entity");
+    if (ImGui::BeginPopup("Create entity")) {
+        if (ImGui::MenuItem("Empty")) pending_ = child({},"Entity");
+        if (ImGui::BeginMenu("Mesh")) {
+            bool found = false;
+            if (editor.assets) for (const auto& file : editor.assets->files) {
+                if (assetKind(file)!=AssetKind::model) continue;
+                found = true;
+                if (ImGui::MenuItem(pathText(file).c_str())) {
+                    editor.edit([&](CommandBus&) {
+                        auto item = child({},pathText(file.stem()));
+                        const auto base = std::filesystem::canonical(editor.document->source.parent_path());
+                        const auto path = checkedAsset(editor.assetRoot,file);
+                        item.value.mesh.emplace().mesh = pathText(path.lexically_relative(base));
+                        pending_ = item;
+                    });
+                }
+            }
+            if (!found) ImGui::TextDisabled("No indexed models");
+            ImGui::EndMenu();
+        }
+        for (auto type : {LightComponent::Directional,LightComponent::Point}) {
+            const auto* name = type==LightComponent::Directional ? "Directional Light" : "Point Light";
+            if (ImGui::MenuItem(name)) {
+                auto item = child({},name);
+                item.value.light.emplace().type = type;
+                pending_ = item;
+            }
+        }
+        if (ImGui::MenuItem("Sprite2D")) {
+            auto item = child({},"Sprite2D");
+            item.value.sprite2D.emplace().size = {64,64};
+            pending_ = item;
+        }
+        ImGui::EndPopup();
+    }
     if (scene.roots().empty())
         ImGui::TextDisabled("This scene has no entities.");
     ImGui::SetNextItemWidth(-1);
@@ -103,8 +163,14 @@ void HierarchyPanel::draw(SceneEditor& editor) {
                     id = scene.hierarchy(id).parent_id;
         }
     }
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,{6,editorTheme::units(8)});
     for (const auto& id : scene.roots())
         node(editor, id);
+    ImGui::PopStyleVar();
+    if (!visibility_.empty()) {
+        editor.edit([&](CommandBus& bus) { bus.execute(visibility_); });
+        visibility_.clear();
+    }
     if (!filter_.empty())
         ImGui::PopID();
     if (!scene.contains(rename_))

@@ -6,6 +6,7 @@
 #include "sandbox/CameraControls.hpp"
 #include "sandbox/Experiment.hpp"
 #include <imgui.h>
+#include <ImGuizmo.h>
 #include <algorithm>
 #include <cmath>
 
@@ -44,7 +45,11 @@ void ViewportPanel::imageInput(Experiment& experiment, SceneEditor& editor, ImGu
     const glm::vec2 size{rect.width, rect.height};
     const glm::vec2 extent{experiment.draw.extent.width, experiment.draw.extent.height};
     const auto uv = (mouse - glm::vec2{rect.x, rect.y}) / size;
-    overlay(experiment, editor, rect);
+    const bool idle = gesture_ == Gesture::none && !hadGizmoPreview_ && !ImGuizmo::IsUsingAny();
+    if (overlay(experiment, editor, rect, canStart && idle)) {
+        editor.blocked = true;
+        return;
+    }
     if (editor.document && gizmo(editor, experiment, rect, canStart && gesture_ == Gesture::none)) {
         editor.blocked = true;
         clearGesture();
@@ -115,7 +120,7 @@ void ViewportPanel::draw(Experiment* experiment, std::uint64_t texture, float de
         suspend();
         return;
     }
-    if (ImGui::Begin("Viewport", &visible, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+    if (ImGui::Begin("Viewport", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
         if (!experiment) {
             ImGui::TextDisabled("Open an experiment to render it here.");
             suspend();

@@ -9,7 +9,7 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
 - `src/rhi/` owns GPU resources and synchronization. It uses Vulkan 1.3, dynamic rendering without `VkRenderPass`, and Synchronization2.
 - `src/sandbox/` turns experiment manifests, shaders, and assets into passes and GPU resources. Keep experiment execution logic here.
 - `src/control/` handles MCP transport and queues actions for the main thread. Use the catalog documented in `SANDBOX_SPEC.md`.
-- `src/editor/` handles UI and projects. Keep `AssetOps` and `ProjectManager` independent of ImGui and Vulkan.
+- `src/editor/` owns the workspace bars, theme, Inspector, Grid/List Assets and projects. Draw 3D guides only on the final ImGui image. Keep `AssetOps` and `ProjectManager` independent of ImGui and Vulkan.
 - `experiments/` contains manifests, shaders, and assets. Add or iterate on experiments without changing C++.
 - `docs/` covers engine flows and reproducible GPU, host, and MCP measurements.
 - `src/scene/` isolates EnTT, hierarchy, `.vsb.toml` serialization, picking, and `CommandBus` from ImGui and Vulkan. Use `scene_command` for entity operations.
@@ -40,10 +40,10 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
       src/ — 1 cpp/hpp — Entry point and C++20 engine modules.
         control/ — 22 cpp/hpp — MCP protocol, local transports, and command queue.
         core/ — 21 cpp/hpp — CLI, reverse-Z camera, reports, and shared utilities.
-        editor/ — 48 cpp/hpp — Project Hub, docking, Inspector widgets, unified Assets and project operations.
+        editor/ — 50 cpp/hpp — Project Hub, docking, Inspector widgets, unified Assets and project operations.
         rhi/ — 26 cpp/hpp, 7 shaders — Vulkan resources, frame synchronization, ImGui thumbnails, presentation and readback.
         sandbox/ — 55 cpp/hpp, 6 shaders, 1 other — Manifests, passes, reflection, simulation, and asset loading.
         scene/ — 15 cpp/hpp — ECS, hierarchy, TOML serialization, picking, and command history.
-      tests/ — 22 cpp/hpp, 12 other — Editor, scene, and MCP transport tests.
+      tests/ — 23 cpp/hpp, 12 other — Editor, scene, and MCP transport tests.
 
 <!-- AUTO-ARCH:END -->

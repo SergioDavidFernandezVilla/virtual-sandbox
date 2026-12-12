@@ -11,6 +11,7 @@ private:
     void node(SceneEditor& editor, const std::string& id);
     void acceptDrop(std::string parent);
     std::optional<SceneOp> pending_;
+    BatchCommand visibility_;
     std::string duplicate_;
     std::string filter_, rename_;
     std::unordered_set<std::string> matches_;

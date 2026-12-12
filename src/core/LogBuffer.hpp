@@ -17,6 +17,7 @@ struct LogEntry {
 class LogBuffer {
 public:
     void push(LogLevel level, std::string_view message);
+    std::string latest() const;
     std::vector<LogEntry> snapshot() const;
 
 private:

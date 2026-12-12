@@ -23,7 +23,7 @@ public:
 
 private:
     static constexpr const char* panels[] = {"Viewport", "Outliner", "Inspector", "Assets", "Console", "Shader Errors", "Pipeline & Profiler", "MCP"};
-    void menu(Experiment* experiment, const std::string& title, const RuntimeIssue* issue, const TcpStatus* listener,
+    void menu(const Report& report, Experiment* experiment, const std::string& title, const RuntimeIssue* issue, const TcpStatus* listener,
               bool mcp, std::optional<EditorAction>& action);
     void dockspace();
     void showTray(int panel);

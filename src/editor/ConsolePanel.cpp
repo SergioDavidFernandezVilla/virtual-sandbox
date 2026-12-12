@@ -53,6 +53,7 @@ std::string diagnosticText(const ShaderError& error) {
 
 namespace {
 void drawDiagnostic(const ShaderError& error) {
+    editorTheme::Typeface mono(editorTheme::Font::mono);
     auto text = diagnosticText(error);
     if (ImGui::SmallButton("Copy diagnostic"))
         ImGui::SetClipboardText(text.c_str());
@@ -79,6 +80,7 @@ void ConsolePanel::draw(const Report& report, const Experiment* experiment, Pipe
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::InputTextWithHint("##logs", "Filter log messages", filter_.data(), filter_.size());
         const ImGuiTextFilter filter(filter_.data());
+        editorTheme::Typeface mono(editorTheme::Font::mono);
         const auto logs = report.logs.snapshot();
         if (logs.empty())
             ImGui::TextDisabled("No log messages yet.");

@@ -64,12 +64,24 @@ void apply(SceneEditor& scene, Experiment& experiment, const fs::path& file, boo
     scene.edit([&](CommandBus&) { assign(scene,checkedAsset(scene.assetRoot,file),create); });
 }
 
-void badge(const AssetEntry& row, const Thumbnail& preview, ImVec2 pos, float height) {
+void badge(const AssetEntry& row, const Thumbnail& preview, ImVec2 pos, float height, float card) {
     auto* draw = ImGui::GetWindowDrawList();
     const auto kind = assetKind(row.relative);
-    const float width = 3.8f * ImGui::GetFontSize();
+    const float unit = ImGui::GetFontSize();
+    const float width = card ? card : 3.8f*unit;
+    const auto name = pathText(row.relative.filename());
+    if (card) {
+        draw->AddRectFilled(pos,{pos.x+card,pos.y+height},ImGui::GetColorU32(editorTheme::elevated),4);
+        height -= unit+8;
+        const ImVec2 label{pos.x+4,pos.y+height+4};
+        ImGui::RenderTextEllipsis(draw,label,{pos.x+card-4,label.y+unit},pos.x+card-4,
+                                  pos.x+card-4,name.c_str(),nullptr,nullptr);
+        height -= 6;
+        pos.y += 4;
+    }
     const char* tag = row.directory ? "DIR" : kind == AssetKind::scene ? "SCENE" :
-        kind == AssetKind::model ? "MESH" : kind == AssetKind::shader ? "CODE" :
+        kind == AssetKind::model ? "glTF" : row.relative.extension()==".slang" ? "SLANG" :
+        kind == AssetKind::shader ? "GLSL" :
         kind == AssetKind::texture ? "IMG" : row.relative.extension()==".toml" ? "TOML" : "FILE";
     const float y = pos.y + (height-ImGui::GetFontSize())*.5f;
     if (preview.texture) {
@@ -83,7 +95,7 @@ void badge(const AssetEntry& row, const Thumbnail& preview, ImVec2 pos, float he
             ImGui::GetColorU32(editorTheme::rgb(color,.12f)),4);
         draw->AddText({pos.x+(width-ImGui::CalcTextSize(tag).x)*.5f,y},ImGui::GetColorU32(editorTheme::rgb(color)),tag);
     }
-    draw->AddText({pos.x+width+ImGui::GetFontSize()*.7f,y},ImGui::GetColorU32(ImGuiCol_Text),
+    if (!card) draw->AddText({pos.x+width+ImGui::GetFontSize()*.7f,y},ImGui::GetColorU32(ImGuiCol_Text),
                   pathText(row.relative.filename()).c_str());
 }
 }
@@ -121,20 +133,25 @@ void ContentBrowserPanel::list(SceneEditor& scene, std::optional<EditorAction>& 
         ImGui::SetScrollY(0);
     }
     ImGuiListClipper clip;
-    clip.Begin(static_cast<int>(rows_.size()));
-    while (clip.Step()) for (int i=clip.DisplayStart; i<clip.DisplayEnd; ++i) {
+    const float scale = editorTheme::units(1);
+    const int columns = view_.columns(ImGui::GetContentRegionAvail().x,scale);
+    const float card = view_.grid ? scale*view_.card : 0;
+    const int count = static_cast<int>(rows_.size());
+    clip.Begin((count+columns-1)/columns);
+    while (clip.Step()) for (int i=clip.DisplayStart*columns; i<std::min(count,clip.DisplayEnd*columns); ++i) {
+        if (i%columns) ImGui::SameLine();
         const auto& row = rows_[i];
         const auto& file = row.relative;
         const auto kind = assetKind(file);
-        const float h = ImGui::GetFontSize()*2.25f;
+        const float h = card ? card*.48f+scale*23 : ImGui::GetFontSize()*2.25f;
         const auto pos = ImGui::GetCursorScreenPos();
         ImGui::PushID(pathText(file).c_str());
-        const bool pressed = ImGui::Selectable("##asset",selected_==file,ImGuiSelectableFlags_AllowDoubleClick,{0,h});
+        const bool pressed = ImGui::Selectable("##asset",selected_==file,ImGuiSelectableFlags_AllowDoubleClick,{card,h});
         Thumbnail image;
         if (!row.directory && kind==AssetKind::texture)
             if (auto* source = scene.previews)
                 image = source->request(root_,file,snapshot_);
-        badge(row,image,pos,h);
+        badge(row,image,pos,h,card);
         ImGui::SetItemTooltip("%s",pathText(file).c_str());
         if (pressed) {
             selected_ = file;
@@ -172,7 +189,7 @@ void ContentBrowserPanel::list(SceneEditor& scene, std::optional<EditorAction>& 
 void ContentBrowserPanel::draw(bool project, SceneEditor& scene, Experiment* experiment, bool& visible,
                                std::optional<EditorAction>& action) {
     if (!visible) return;
-    if (ImGui::Begin("Assets",&visible,ImGuiWindowFlags_NoFocusOnAppearing)) {
+    if (ImGui::Begin("Assets", nullptr,ImGuiWindowFlags_NoFocusOnAppearing)) {
         const bool separate = project && index().folders.contains("experiments");
         const auto scope = [&](const char* label, bool enabled, bool active, fs::path path) {
             ImGui::BeginDisabled(!enabled);
@@ -188,6 +205,11 @@ void ContentBrowserPanel::draw(bool project, SceneEditor& scene, Experiment* exp
         scope("Project",project,project && scope_.empty(),{});
         ImGui::SameLine();
         scope("Experiments",!project || separate,!project || !scope_.empty(),project ? "experiments" : "");
+        const auto label = scope_.empty() ? pathText(root_.filename()) : "Experiments";
+        if (folder_!=scope_) {
+            sameLineIfFits(label.c_str());
+            breadcrumbs(label);
+        }
         sameLineIfFits("Up");
         ImGui::BeginDisabled(folder_==scope_);
         if (ImGui::Button("Up")) navigate(folder_.parent_path());
@@ -217,12 +239,27 @@ void ContentBrowserPanel::draw(bool project, SceneEditor& scene, Experiment* exp
             ImGui::EndDisabled();
         }
         ImGui::EndDisabled();
-        sameLineIfFits("Search assets         ");
-        ImGui::SetNextItemWidth(-1);
+        const float controls = editorTheme::units(373);
+        if (ImGui::GetItemRectMax().x-ImGui::GetWindowPos().x+controls+editorTheme::units(12) < ImGui::GetWindowWidth())
+            ImGui::SameLine(ImGui::GetWindowWidth()-controls);
+        ImGui::SetNextItemWidth(editorTheme::units(156));
         ImGui::InputTextWithHint("##filter","Search assets",filter_.data(),filter_.size());
         if (!error_.empty() && !ImGui::IsPopupOpen("Asset operation")) ImGui::TextWrapped("%s",error_.c_str());
-        const auto label = scope_.empty() ? pathText(root_.filename()) : "Experiments";
-        if (folder_!=scope_) breadcrumbs(label);
+        const auto toggle = [&](const char* text,bool grid) {
+            sameLineIfFits(text);
+            const bool active = grid==view_.grid;
+            if (active) ImGui::PushStyleColor(ImGuiCol_Button,editorTheme::selection);
+            if (ImGui::Button(text)) view_.grid = grid;
+            if (active) ImGui::PopStyleColor();
+        };
+        toggle("Grid",true);
+        toggle("List",false);
+        sameLineIfFits("Card size       ");
+        ImGui::SetNextItemWidth(editorTheme::units(88));
+        ImGui::BeginDisabled(!view_.grid);
+        ImGui::SliderFloat("##size",&view_.card,72,180,"%.0f px",ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SetItemTooltip("Card width");
+        ImGui::EndDisabled();
         if (ImGui::GetContentRegionAvail().x>=editorTheme::units(320)) {
             if (ImGui::BeginChild("Folders",{editorTheme::units(200),0},ImGuiChildFlags_Borders))
                 directoryTree(scope_,label);
