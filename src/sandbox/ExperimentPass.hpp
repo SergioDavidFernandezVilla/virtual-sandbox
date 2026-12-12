@@ -8,12 +8,16 @@ struct ResourceUse {
     GpuBuffer* buffer = nullptr;
     bool alternate = false;
     std::uint32_t binding = 0;
-    ResourceAccess use{};
     const TextureAsset* texture = nullptr;
     VkDescriptorType descriptor = VK_DESCRIPTOR_TYPE_MAX_ENUM;
+    VkSampler sampler = VK_NULL_HANDLE;
+    std::string resource;
+    unsigned stages = 0;
 };
 
+struct Camera2D;
 class SceneGpu;
+class Render2DPass;
 
 struct PassGlobals {
     std::array<std::uint32_t, 2> resolution;
@@ -34,9 +38,10 @@ class ExperimentPass {
 public:
     ExperimentPass(const VulkanContext& gpu, VkDescriptorPool pool, const Manifest& manifest,
         const PassSpec& spec, PassShaders shaders, ShaderLayout layout, GpuResources& resources,
-        VkExtent2D scene, const GpuMesh* mesh, const SceneGpu* sceneGpu);
+        VkExtent2D scene, const GpuMesh* mesh, const SceneGpu* sceneGpu, SceneDocument* document);
+    ~ExperimentPass();
 
-    void record(VkCommandBuffer commands, const Camera& camera, float time, float delta, std::uint32_t frame);
+    void record(VkCommandBuffer commands, const Camera& camera, const Camera2D& view2D, float time, float delta, std::uint32_t frame);
     void preserve(const ExperimentPass& previous);
     std::byte* paramData(const ParamMember& member) { return params_.data + member.offset; }
     const std::byte* paramData(const ParamMember& member) const { return params_.data + member.offset; }
@@ -47,6 +52,8 @@ public:
     ShaderLayout layout;
     bool once;
     bool writesSimulationState() const { return writesSimulationState_; }
+    const std::vector<ResourceUse>& bindings() const { return uses_; }
+    GpuImage& depthImage() { return depth_; }
 
 private:
     struct Uniform {
@@ -66,16 +73,17 @@ private:
     const GpuMesh* mesh_;
     const SceneGpu* scene_;
     bool writesSimulationState_ = false;
-    ImageResource* color_ = nullptr;
+    std::vector<ImageResource*> colors_;
     GpuImage depth_{};
     Uniform params_;
     Uniform camera_;
     DeletionQueue cleanup_;
+    std::unique_ptr<Render2DPass> render2D_;
 
     void configureDispatch(const Manifest& manifest, const PassSpec& spec, const GpuResources& resources);
     void descriptors(VkDescriptorPool pool, const Manifest& manifest, const PassSpec& spec);
     Uniform uniform(VkDeviceSize bytes);
-    void updateDescriptors(VkCommandBuffer commands);
+    void updateDescriptors();
 };
 
 std::vector<ResourceUse> bindResources(const Manifest& manifest, const PassSpec& pass,

@@ -1,3 +1,4 @@
+#include "editor/AssetsPanel.hpp"
 #include "editor/InspectorPanel.hpp"
 #include "core/PathText.hpp"
 #include "editor/ContentBrowserPanel.hpp"
@@ -188,6 +189,7 @@ void InspectorPanel::draw(Experiment* experiment, const ContentBrowserPanel& bro
     }
     if (ImGui::Begin("Inspector", &visible)) {
         if (scene.document && scene.document->scene.contains(scene.selected)) {
+            if (experiment) assetDrop(scene,*experiment,false);
             inspectEntity(scene);
         } else {
             inspectFile(browser.root(), browser.selected());
@@ -207,8 +209,11 @@ void InspectorPanel::draw(Experiment* experiment, const ContentBrowserPanel& bro
                 if (pass->name == pass_)
                     ImGui::SetNextItemOpen(true, ImGuiCond_Always);
                 if (ImGui::TreeNode(pass->name.c_str())) {
-                    for (const auto& member : pass->layout.members)
+                    for (const auto& member : pass->layout.members) {
                         drawControl(*pass, member);
+                        if (ImGui::IsItemEdited())
+                            experiment->invalidate();
+                    }
                     ImGui::TreePop();
                 }
             }

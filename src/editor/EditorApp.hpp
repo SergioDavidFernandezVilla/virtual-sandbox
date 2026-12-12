@@ -10,7 +10,7 @@ public:
               Report& report, bool protectUnsaved);
     void start(SandboxRuntime& runtime, const std::filesystem::path& experiment, const std::filesystem::path& project);
     void update(SandboxRuntime& runtime);
-    void draw(SandboxRuntime& runtime, const TcpStatus* listener, bool mcp, std::uint64_t texture, float delta);
+    void draw(SandboxRuntime& runtime, const TcpStatus* listener, bool mcp, std::uint64_t texture, ThumbnailSource& previews, float delta);
     void requestClose();
     void suspendViewport(SandboxRuntime& runtime);
     std::filesystem::path takeCapture() { return std::exchange(capture_, {}); }

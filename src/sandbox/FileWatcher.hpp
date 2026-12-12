@@ -1,4 +1,5 @@
 #pragma once
+#include "sandbox/ShaderDependencies.hpp"
 #include <chrono>
 #include <filesystem>
 #include <map>
@@ -8,7 +9,7 @@ namespace vsb {
 class FileWatcher {
 public:
     void watch(const std::vector<std::filesystem::path>& paths);
-    bool changed();
+    ShaderPaths changed();
 
 private:
     struct Stamp {
@@ -20,6 +21,6 @@ private:
 
     static Stamp stamp(const std::filesystem::path& path);
     std::chrono::steady_clock::time_point next_{};
-    std::map<std::filesystem::path, Stamp> paths_;
+    std::map<std::filesystem::path, Stamp, ShaderPathLess> paths_;
 };
 }

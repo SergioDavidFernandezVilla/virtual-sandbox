@@ -1,4 +1,5 @@
 #include "sandbox/GpuResources.hpp"
+#include "rhi/RenderGraphExecutor.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -6,6 +7,13 @@ namespace vsb {
 GpuImage allocateImage(const VulkanContext& gpu, DeletionQueue& cleanup, VkExtent2D extent,
     VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, std::uint32_t levels) {
     VkImageFormatProperties limits{};
+    if (gpu.surface && !(usage & VK_IMAGE_USAGE_SAMPLED_BIT)) {
+        VkImageFormatProperties supported{};
+        if (vkGetPhysicalDeviceImageFormatProperties(gpu.physical, format, VK_IMAGE_TYPE_2D,
+                VK_IMAGE_TILING_OPTIMAL, usage | VK_IMAGE_USAGE_SAMPLED_BIT, 0, &supported) == VK_SUCCESS &&
+            extent.width <= supported.maxExtent.width && extent.height <= supported.maxExtent.height)
+            usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+    }
     VK_CHECK(vkGetPhysicalDeviceImageFormatProperties(gpu.physical, format, VK_IMAGE_TYPE_2D,
         VK_IMAGE_TILING_OPTIMAL, usage, 0, &limits));
     if (extent.width > limits.maxExtent.width || extent.height > limits.maxExtent.height || levels > limits.maxMipLevels)
@@ -14,6 +22,7 @@ GpuImage allocateImage(const VulkanContext& gpu, DeletionQueue& cleanup, VkExten
     GpuImage image;
     image.extent = extent;
     image.format = format;
+    image.inspectable = (usage & VK_IMAGE_USAGE_SAMPLED_BIT) != 0;
     image.aspect = aspect;
 
     VkImageCreateInfo info{};
@@ -45,61 +54,30 @@ GpuImage allocateImage(const VulkanContext& gpu, DeletionQueue& cleanup, VkExten
     return image;
 }
 
-void imageBarrier(VkCommandBuffer commands, GpuImage& image, VkImageLayout layout, ResourceAccess next) {
-    VkImageMemoryBarrier2 barrier{};
-    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-    barrier.srcStageMask = image.last.stage;
-    barrier.srcAccessMask = image.last.access;
-    barrier.dstStageMask = next.stage;
-    barrier.dstAccessMask = next.access;
-    barrier.oldLayout = image.layout;
-    barrier.newLayout = layout;
-    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = image.image;
-    barrier.subresourceRange = {image.aspect, 0, 1, 0, 1};
-
-    VkDependencyInfo dependency{};
-    dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-    dependency.imageMemoryBarrierCount = 1;
-    dependency.pImageMemoryBarriers = &barrier;
-    vkCmdPipelineBarrier2(commands, &dependency);
-    image.layout = layout;
-    image.last = next;
-}
-
-void bufferBarrier(VkCommandBuffer commands, GpuBuffer& buffer, ResourceAccess next) {
-    VkBufferMemoryBarrier2 barrier{};
-    barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
-    barrier.srcStageMask = buffer.last.stage;
-    barrier.srcAccessMask = buffer.last.access;
-    barrier.dstStageMask = next.stage;
-    barrier.dstAccessMask = next.access;
-    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.buffer = buffer.handle;
-    barrier.size = VK_WHOLE_SIZE;
-    VkDependencyInfo dependency{};
-    dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-    dependency.bufferMemoryBarrierCount = 1;
-    dependency.pBufferMemoryBarriers = &barrier;
-    vkCmdPipelineBarrier2(commands, &dependency);
-    buffer.last = next;
-}
-
 GpuResources::GpuResources(const VulkanContext& gpu, const Manifest& manifest, const DrawImage& draw,
     TextureCache& cache, const GpuResources* previous, bool force) {
+    if (std::ranges::any_of(manifest.passes, [](const PassSpec& pass) {
+            return pass.render2D || !pass.sampled.empty();
+        }))
+        fieldSampler = std::make_shared<TextureSampler>(gpu.device, VK_FILTER_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 1);
+    if (std::ranges::any_of(manifest.passes, &PassSpec::render2D))
+        whiteTexture = makeWhiteTexture(gpu, fieldSampler);
     images["final"].images[0] = {draw.image, draw.view(), draw.extent, drawFormat};
     for (const auto& [name, spec] : manifest.resources) {
         auto& resource = images[name];
         resource.pingPong = spec.pingPong;
-        const auto format = spec.format == "rgba8" ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R16G16B16A16_SFLOAT;
+        const auto format = spec.format == "r32f" ? VK_FORMAT_R32_SFLOAT :
+            spec.format == "rgba8" ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R16G16B16A16_SFLOAT;
         const double width = std::max(1.0, std::round(draw.extent.width * spec.scale));
         const double height = std::max(1.0, std::round(draw.extent.height * spec.scale));
         const bool attachment = std::ranges::any_of(manifest.passes, [&](const PassSpec& pass) {
-            return pass.graphics && pass.outputs.front() == name;
+            return pass.graphics && std::ranges::find(pass.outputs, name) != pass.outputs.end();
         });
         VkImageUsageFlags usage = VK_IMAGE_USAGE_STORAGE_BIT;
+        if (std::ranges::any_of(manifest.passes, [&](const PassSpec& pass) {
+                return std::ranges::find(pass.sampled, name) != pass.sampled.end();
+            }))
+            usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
         if (attachment)
             usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
         if (spec.pingPong)
@@ -176,30 +154,46 @@ GpuResources::GpuResources(const VulkanContext& gpu, const Manifest& manifest, c
     }
 }
 
-void GpuResources::reset(VkCommandBuffer commands, bool explicitReset) {
+std::vector<rg::UseOf> GpuResources::initialUses(bool force) const {
+    std::vector<rg::UseOf> uses;
+    for (const auto& [name, buffer] : buffers) {
+        if (buffer.binary && (!buffer.initialized || force))
+            uses.push_back({name, rg::Use::transfer_dst, rg::copy});
+        if (buffer.zero)
+            uses.push_back({name, rg::Use::transfer_dst, rg::clear});
+    }
+    for (const auto& [name, resource] : images) {
+        if (resource.pingPong) {
+            uses.push_back({name, rg::Use::transfer_dst, rg::clear});
+            uses.push_back({name, rg::Use::transfer_dst, rg::clear, false, true});
+        }
+    }
+    return uses;
+}
+
+void GpuResources::reset(VkCommandBuffer commands, bool explicitReset, const rg::Graph& graph,
+                        rg::Planner& planner, const RenderGraphExecutor& executor) {
+    for (auto& [name, resource] : images) {
+        if (resource.pingPong)
+            planner.current[name] = resource.current = 0;
+    }
+    executor.apply(commands, planner.before(graph, initialUses(explicitReset)), *this);
     for (auto& [name, buffer] : buffers) {
         if (buffer.binary && (!buffer.initialized || explicitReset)) {
-            bufferBarrier(commands, buffer, {VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT});
             VkBufferCopy copy{0, 0, buffer.bytes};
             vkCmdCopyBuffer(commands, buffer.binary->initialData, buffer.handle, 1, &copy);
             buffer.initialized = true;
         }
-        if (!buffer.zero)
-            continue;
-        bufferBarrier(commands, buffer, {VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT});
-        vkCmdFillBuffer(commands, buffer.handle, 0, VK_WHOLE_SIZE, 0);
+        if (buffer.zero)
+            vkCmdFillBuffer(commands, buffer.handle, 0, VK_WHOLE_SIZE, 0);
     }
     for (auto& [name, resource] : images) {
         if (!resource.pingPong)
             continue;
-        resource.current = 0;
         constexpr VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         constexpr VkClearColorValue zero{};
-        for (auto& image : resource.images) {
-            imageBarrier(commands, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                         {VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT});
+        for (auto& image : resource.images)
             vkCmdClearColorImage(commands, image.image, image.layout, &zero, 1, &range);
-        }
     }
 }
 }

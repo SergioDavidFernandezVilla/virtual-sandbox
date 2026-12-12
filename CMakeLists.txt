@@ -18,22 +18,35 @@ if(Python3_Interpreter_FOUND)
         VERBATIM)
 endif()
 
+add_library(vsb_watcher STATIC src/sandbox/FileWatcher.cpp src/sandbox/ShaderDependencies.cpp)
+target_include_directories(vsb_watcher PUBLIC src)
 add_library(vsb_project STATIC
+    src/editor/AssetIndex.cpp src/editor/AssetValidation.cpp
     src/editor/ProjectManager.cpp src/editor/AssetOps.cpp src/editor/ProjectSkillSync.cpp)
 if(TARGET sync_arch_skill)
     add_dependencies(vsb_project sync_arch_skill)
 endif()
 target_include_directories(vsb_project PUBLIC src PRIVATE "${vsb_generated_dir}")
-target_link_libraries(vsb_project PRIVATE vsb_toml)
+target_link_libraries(vsb_project PRIVATE vsb_watcher vsb_toml nlohmann_json::nlohmann_json Threads::Threads)
 
-add_library(vsb_scene STATIC src/core/Camera.cpp src/scene/Scene.cpp src/scene/SceneTransform.cpp
+add_library(vsb_scene STATIC src/core/Camera.cpp src/scene/Scene.cpp
+    src/scene/PlaySession.cpp src/scene/SceneOps.cpp src/scene/ViewportMath.cpp src/scene/SceneTransform.cpp
     src/scene/CommandBus.cpp src/scene/SceneSerializer.cpp src/scene/SceneSave.cpp)
 target_include_directories(vsb_scene PUBLIC src)
 target_compile_definitions(vsb_scene PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS)
 target_link_libraries(vsb_scene PUBLIC glm::glm PRIVATE EnTT::EnTT vsb_toml)
 
+add_library(vsb_batch_2d STATIC src/sandbox/BatchRenderer2D.cpp)
+target_link_libraries(vsb_batch_2d PUBLIC vsb_scene)
+
 include(CTest)
 if(BUILD_TESTING)
+    foreach(case IN ITEMS hierarchy viewport_math play_session)
+        add_executable(virtualSandbox_${case}_tests tests/${case}_tests.cpp)
+        target_link_libraries(virtualSandbox_${case}_tests PRIVATE vsb_scene)
+        add_test(NAME virtualSandbox_${case}_tests COMMAND virtualSandbox_${case}_tests)
+    endforeach()
+    target_link_libraries(virtualSandbox_hierarchy_tests PRIVATE vsb_batch_2d)
     add_executable(virtualSandbox_scene_tests tests/scene_tests.cpp)
     target_link_libraries(virtualSandbox_scene_tests PRIVATE vsb_scene)
     add_test(NAME virtualSandbox_scene_tests COMMAND virtualSandbox_scene_tests)
@@ -45,44 +58,109 @@ endif()
 add_library(vsb_stb_image STATIC src/sandbox/StbImageImpl.cpp)
 target_link_libraries(vsb_stb_image PRIVATE vsb_png)
 
-add_executable(virtualSandbox
-    src/main.cpp src/core/CliOptions.cpp src/core/Report.cpp src/core/LogBuffer.cpp
-    src/editor/ProjectPaths.cpp src/editor/EditorApp.cpp src/editor/ProjectHubPanel.cpp
-    src/editor/EditorWorkspace.cpp src/editor/ViewportPanel.cpp src/editor/ContentBrowserPanel.cpp
-    src/editor/InspectorPanel.cpp src/editor/EntityInspector.cpp src/editor/HierarchyPanel.cpp
-    src/editor/ViewportGizmo.cpp src/editor/ConsolePanel.cpp
-    src/rhi/VulkanContext.cpp src/rhi/Swapchain.cpp src/rhi/Engine.cpp
-    src/rhi/ImageUtils.cpp src/rhi/Frame.cpp src/rhi/ImGuiLayer.cpp
-    src/sandbox/Manifest.cpp src/sandbox/ShaderCompiler.cpp
-    src/sandbox/ShaderReflection.cpp src/sandbox/FileWatcher.cpp src/sandbox/Experiment.cpp
-    src/sandbox/SandboxRuntime.cpp src/sandbox/SceneGpu.cpp src/sandbox/ExperimentPass.cpp src/sandbox/PassBindings.cpp
-    src/sandbox/ManifestResources.cpp src/sandbox/PassDescriptors.cpp
-    src/sandbox/CameraControls.cpp src/sandbox/GpuResources.cpp src/sandbox/GraphicsPipeline.cpp
-    src/sandbox/MeshLoader.cpp src/sandbox/MeshUpload.cpp src/rhi/GpuProfiler.cpp
-    src/rhi/FrameRenderer.cpp src/rhi/EngineControl.cpp
-    src/control/ControlQueue.cpp src/control/McpServer.cpp src/control/McpTools.cpp src/control/McpScene.cpp
-    src/control/StdioTransport.cpp src/control/McpHandler.cpp src/control/LocalSocket.cpp
-    src/control/TcpBridge.cpp src/control/TcpControlServer.cpp
+add_library(vsb_render_graph STATIC src/editor/TargetSelection.cpp src/sandbox/RenderGraph.cpp src/sandbox/RenderGraphBarriers.cpp)
+target_include_directories(vsb_render_graph PUBLIC src)
+
+add_library(vsb_manifest STATIC src/sandbox/Manifest.cpp src/sandbox/ManifestResources.cpp src/sandbox/ManifestGraph.cpp)
+target_include_directories(vsb_manifest PUBLIC src)
+target_link_libraries(vsb_manifest PUBLIC vsb_scene vsb_render_graph PRIVATE vsb_toml)
+
+add_library(vsb_telemetry STATIC src/core/Telemetry.cpp src/core/GpuTimings.cpp src/core/TelemetryModel.cpp
+    src/core/TelemetryStats.cpp src/core/ProcessMetrics.cpp)
+target_link_libraries(vsb_telemetry PUBLIC vsb_scene nlohmann_json::nlohmann_json Threads::Threads)
+if(WIN32)
+    target_link_libraries(vsb_telemetry PRIVATE psapi)
+endif()
+
+add_library(vsb_mcp STATIC src/control/RenderJobs.cpp src/control/ControlQueue.cpp
+    src/control/McpHandler.cpp src/control/McpTools.cpp src/control/McpReplies.cpp
+    src/control/McpRevisions.cpp src/control/McpScene.cpp)
+target_link_libraries(vsb_mcp PUBLIC vsb_telemetry)
+
+add_library(vsb_experiment STATIC
+    src/core/Report.cpp src/core/LogBuffer.cpp
+    src/rhi/VulkanContext.cpp src/rhi/ImageUtils.cpp src/rhi/Frame.cpp src/rhi/GpuProfiler.cpp src/rhi/RenderGraphExecutor.cpp
+    src/sandbox/ShaderCompiler.cpp src/sandbox/SpriteAssets.cpp src/sandbox/ShaderReflection.cpp
+    src/sandbox/Experiment.cpp src/sandbox/SandboxRuntime.cpp src/sandbox/SandboxPlayback.cpp
+    src/sandbox/SceneGpu.cpp src/sandbox/ExperimentPass.cpp src/sandbox/PassBindings.cpp
+    src/sandbox/PassDescriptors.cpp src/sandbox/GpuResources.cpp src/sandbox/Render2DPass.cpp
+    src/sandbox/GraphicsPipeline.cpp src/sandbox/MeshLoader.cpp src/sandbox/MeshUpload.cpp
     src/sandbox/AssetUpload.cpp src/sandbox/TextureLoader.cpp src/sandbox/AssetBindings.cpp)
+target_compile_definitions(vsb_experiment PUBLIC VK_NO_PROTOTYPES)
+target_compile_definitions(vsb_experiment PRIVATE VSB_RENDER_2D_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/sandbox")
+target_link_libraries(vsb_experiment PUBLIC vsb_watcher vsb_manifest volk::volk vsb_vma vsb_telemetry PRIVATE vsb_batch_2d SDL3::SDL3
+    vk-bootstrap::vk-bootstrap vsb_png vsb_stb_image vsb_reflect fastgltf::fastgltf nlohmann_json::nlohmann_json)
+
+add_executable(virtualSandbox
+    src/main.cpp src/core/CliOptions.cpp
+    src/editor/ProjectPaths.cpp src/editor/EditorApp.cpp src/editor/ProjectHubPanel.cpp
+    src/editor/EditorWorkspace.cpp src/editor/EditorMenu.cpp src/editor/ViewportPanel.cpp
+    src/editor/ViewportToolbar.cpp src/editor/ViewportOverlay.cpp src/editor/EditorPlayback.cpp src/editor/ContentBrowserPanel.cpp
+    src/editor/InspectorPanel.cpp src/editor/EditorWidgets.cpp src/editor/EditorIcons.cpp src/editor/EntityInspector.cpp src/editor/HierarchyPanel.cpp
+    src/editor/AssetsPanel.cpp src/editor/SpriteInspector.cpp src/editor/PipelinePanel.cpp
+    src/editor/ViewportGizmo.cpp src/editor/ConsolePanel.cpp
+    src/rhi/Swapchain.cpp src/rhi/Engine.cpp src/rhi/Thumbnails.cpp src/rhi/ImGuiLayer.cpp src/rhi/ViewportComposite.cpp src/sandbox/CameraControls.cpp
+    src/rhi/FrameRenderer.cpp src/rhi/EngineControl.cpp src/rhi/EngineJobs.cpp src/rhi/EngineGraph.cpp
+    src/control/McpServer.cpp src/control/StdioTransport.cpp src/control/LocalSocket.cpp
+    src/control/TcpBridge.cpp src/control/TcpControlServer.cpp)
 target_include_directories(virtualSandbox PRIVATE src)
-target_compile_definitions(virtualSandbox PRIVATE VK_NO_PROTOTYPES
-    GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS
-    VSB_EXPERIMENTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/experiments")
-target_link_libraries(virtualSandbox PRIVATE vsb_project vsb_scene vsb_imguizmo SDL3::SDL3 volk::volk
-    vk-bootstrap::vk-bootstrap vsb_vma glm::glm vsb_imgui vsb_png vsb_stb_image vsb_reflect vsb_toml
-    fastgltf::fastgltf nlohmann_json::nlohmann_json Threads::Threads)
+target_compile_definitions(virtualSandbox PRIVATE VSB_EXPERIMENTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/experiments"
+    VSB_VIEWPORT_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/rhi")
+target_link_libraries(virtualSandbox PRIVATE vsb_png vsb_project vsb_experiment vsb_mcp vsb_imguizmo SDL3::SDL3
+    vsb_imgui vk-bootstrap::vk-bootstrap nlohmann_json::nlohmann_json Threads::Threads)
 if(WIN32)
     target_link_libraries(virtualSandbox PRIVATE ws2_32)
 endif()
 if(MINGW)
     target_link_options(virtualSandbox PRIVATE -municode)
 endif()
-if(MSVC)
-    target_compile_options(virtualSandbox PRIVATE /W4)
-    target_compile_options(vsb_project PRIVATE /W4)
-    target_compile_options(vsb_scene PRIVATE /W4)
-else()
-    target_compile_options(virtualSandbox PRIVATE -Wall -Wextra -Wpedantic)
-    target_compile_options(vsb_project PRIVATE -Wall -Wextra -Wpedantic)
-    target_compile_options(vsb_scene PRIVATE -Wall -Wextra -Wpedantic)
+foreach(target virtualSandbox vsb_watcher vsb_scene vsb_project vsb_manifest vsb_experiment vsb_mcp vsb_telemetry vsb_render_graph vsb_batch_2d)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endforeach()
+
+if(BUILD_TESTING)
+    foreach(check render_graph batch_renderer_2d asset_index component target_selection profiler editor_widgets thumbnail asset_scope)
+        add_executable(virtualSandbox_${check}_tests tests/${check}_tests.cpp)
+        add_test(NAME virtualSandbox_${check}_tests COMMAND virtualSandbox_${check}_tests)
+    endforeach()
+    foreach(check asset_index editor_widgets thumbnail asset_scope)
+        target_link_libraries(virtualSandbox_${check}_tests PRIVATE vsb_project)
+    endforeach()
+    target_link_libraries(virtualSandbox_component_tests PRIVATE vsb_scene)
+    target_link_libraries(virtualSandbox_target_selection_tests PRIVATE vsb_render_graph)
+    target_link_libraries(virtualSandbox_profiler_tests PRIVATE vsb_mcp)
+    target_link_libraries(virtualSandbox_render_graph_tests PRIVATE vsb_render_graph)
+    target_link_libraries(virtualSandbox_batch_renderer_2d_tests PRIVATE vsb_batch_2d)
+
+    foreach(check render_jobs mcp_replies telemetry)
+        add_executable(virtualSandbox_${check}_tests tests/${check}_tests.cpp)
+        target_link_libraries(virtualSandbox_${check}_tests PRIVATE vsb_mcp)
+        add_test(NAME virtualSandbox_${check}_tests COMMAND virtualSandbox_${check}_tests)
+    endforeach()
+
+    add_executable(virtualSandbox_manifest_tests tests/manifest_tests.cpp)
+    target_link_libraries(virtualSandbox_manifest_tests PRIVATE vsb_manifest)
+    add_test(NAME virtualSandbox_manifest_tests COMMAND virtualSandbox_manifest_tests)
+
+    add_executable(virtualSandbox_shader_dependencies_tests tests/shader_dependencies_tests.cpp)
+    target_link_libraries(virtualSandbox_shader_dependencies_tests PRIVATE vsb_experiment)
+    add_test(NAME virtualSandbox_shader_dependencies_tests COMMAND virtualSandbox_shader_dependencies_tests)
+
+    add_executable(virtualSandbox_hot_reload_tests tests/hot_reload_tests.cpp)
+    target_link_libraries(virtualSandbox_hot_reload_tests PRIVATE vsb_experiment)
+    add_test(NAME virtualSandbox_hot_reload_tests COMMAND virtualSandbox_hot_reload_tests)
+    set_tests_properties(virtualSandbox_hot_reload_tests PROPERTIES TIMEOUT 30)
+
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME virtualSandbox_mcp_jobs COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/mcp_jobs.py" $<TARGET_FILE:virtualSandbox>)
+        set_tests_properties(virtualSandbox_mcp_jobs PROPERTIES TIMEOUT 60)
+        add_test(NAME virtualSandbox_render_smoke COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/render_smoke.py" $<TARGET_FILE:virtualSandbox>)
+        set_tests_properties(virtualSandbox_render_smoke PROPERTIES TIMEOUT 120)
+    endif()
 endif()

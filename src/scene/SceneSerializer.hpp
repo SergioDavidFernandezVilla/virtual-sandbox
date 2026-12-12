@@ -18,6 +18,7 @@ struct SceneDocument {
     std::string name;
     std::array<unsigned, 2> resolution{1280, 720};
     CameraConfig camera;
+    Camera2D camera2D;
     Scene scene;
     CommandBus commands{scene};
 };

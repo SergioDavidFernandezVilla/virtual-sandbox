@@ -211,4 +211,17 @@ std::string_view textureFormat(VkFormat format) {
     default: return "unknown";
     }
 }
+
+std::shared_ptr<TextureAsset> makeWhiteTexture(const VulkanContext& gpu, std::shared_ptr<TextureSampler> sampler) {
+    const Pixels pixels{{1, 1}, VK_FORMAT_R8G8B8A8_UNORM, std::vector(4, std::byte{0xff}), false};
+    auto texture = std::make_shared<TextureAsset>();
+    texture->extent = pixels.extent;
+    texture->format = pixels.format;
+    texture->sampler = std::move(sampler);
+    const auto image = allocateImage(gpu, texture->cleanup, pixels.extent, pixels.format,
+        VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    texture->view = image.view;
+    upload(gpu, image, pixels, 1);
+    return texture;
+}
 }

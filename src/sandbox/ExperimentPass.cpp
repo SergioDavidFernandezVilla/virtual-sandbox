@@ -1,4 +1,5 @@
 #include "sandbox/ExperimentPass.hpp"
+#include "sandbox/Render2DPass.hpp"
 #include "sandbox/SceneGpu.hpp"
 #include <algorithm>
 #include <cstring>
@@ -6,9 +7,14 @@
 namespace vsb {
 ExperimentPass::ExperimentPass(const VulkanContext& gpu, VkDescriptorPool pool, const Manifest& manifest,
     const PassSpec& spec, PassShaders shaders, ShaderLayout reflected, GpuResources& resources,
-    VkExtent2D scene, const GpuMesh* mesh, const SceneGpu* sceneGpu)
+    VkExtent2D scene, const GpuMesh* mesh, const SceneGpu* sceneGpu, SceneDocument* document)
     : name(spec.name), layout(std::move(reflected)), once(spec.once), gpu_(gpu), extent_(scene),
-      uses_(bindResources(manifest, spec, layout, resources)), graphics_(spec.graphics), mesh_(mesh), scene_(sceneGpu) {
+      graphics_(spec.graphics), mesh_(mesh), scene_(sceneGpu) {
+    if (spec.render2D) {
+        render2D_ = std::make_unique<Render2DPass>(gpu, manifest, spec, shaders, resources, *document);
+        return;
+    }
+    uses_ = bindResources(manifest, spec, layout, resources);
     writesSimulationState_ = std::ranges::any_of(spec.outputs, [&](const auto& output) {
         const auto image = resources.images.find(output);
         return resources.buffers.contains(output) || (image != resources.images.end() && image->second.pingPong);
@@ -23,12 +29,27 @@ ExperimentPass::ExperimentPass(const VulkanContext& gpu, VkDescriptorPool pool, 
 
     descriptors(pool, manifest, spec);
     if (graphics_) {
-        color_ = &resources.images.at(spec.outputs.front());
+        const auto invalid = [&](std::string message) {
+            throw ExperimentError({displayPath(manifest.path), spec.line, std::move(message)});
+        };
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(gpu.physical, &properties);
+        if (spec.outputs.size() > properties.limits.maxColorAttachments)
+            invalid("Graphics outputs exceed the GPU color attachment limit");
+        std::vector<VkFormat> formats;
+        for (const auto& output : spec.outputs) {
+            auto& color = resources.images.at(output);
+            const auto& image = color.images[0];
+            if (image.extent.width != extent_.width || image.extent.height != extent_.height)
+                invalid("Graphics color attachments must have equal dimensions");
+            colors_.push_back(&color);
+            formats.push_back(image.format);
+        }
         if (graphics_->depth)
             depth_ = allocateImage(gpu, cleanup_, extent_, VK_FORMAT_D32_SFLOAT,
                        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
         pipeline_ = graphicsPipeline(gpu, pipelineLayout_, *graphics_, shaders.first,
-                                     *shaders.fragment, layout, color_->images[0].format);
+                                     *shaders.fragment, layout, formats);
     } else {
         configureDispatch(manifest, spec, resources);
         DeletionQueue temporary;
@@ -46,6 +67,8 @@ ExperimentPass::ExperimentPass(const VulkanContext& gpu, VkDescriptorPool pool, 
     }
     cleanup_.push([this] { vkDestroyPipeline(gpu_.device, pipeline_, nullptr); });
 }
+
+ExperimentPass::~ExperimentPass() = default;
 
 void ExperimentPass::configureDispatch(const Manifest& manifest, const PassSpec& spec,
                                        const GpuResources& resources) {
@@ -88,8 +111,12 @@ void ExperimentPass::configureDispatch(const Manifest& manifest, const PassSpec&
     }
 }
 
-void ExperimentPass::record(VkCommandBuffer commands, const Camera& camera, float time, float delta,
+void ExperimentPass::record(VkCommandBuffer commands, const Camera& camera, const Camera2D& view2D, float time, float delta,
                             std::uint32_t frame) {
+    if (render2D_) {
+        render2D_->record(commands, view2D);
+        return;
+    }
     if (params_.memory)
         VK_CHECK(vmaFlushAllocation(gpu_.allocator, params_.memory, 0, VK_WHOLE_SIZE));
     if (camera_.memory) {
@@ -97,7 +124,7 @@ void ExperimentPass::record(VkCommandBuffer commands, const Camera& camera, floa
         std::memcpy(camera_.data, &uniforms, sizeof(uniforms));
         VK_CHECK(vmaFlushAllocation(gpu_.allocator, camera_.memory, 0, VK_WHOLE_SIZE));
     }
-    updateDescriptors(commands);
+    updateDescriptors();
     const auto bindPoint = graphics_ ? VK_PIPELINE_BIND_POINT_GRAPHICS : VK_PIPELINE_BIND_POINT_COMPUTE;
     vkCmdBindPipeline(commands, bindPoint, pipeline_);
     vkCmdBindDescriptorSets(commands, bindPoint, pipelineLayout_, 0, 1, &descriptor_, 0, nullptr);
@@ -107,7 +134,7 @@ void ExperimentPass::record(VkCommandBuffer commands, const Camera& camera, floa
             vkCmdPushConstants(commands, pipelineLayout_, layout.pushStages, 0, layout.pushBytes, &globals);
     };
     if (graphics_) {
-        beginGraphics(commands, color_->images[color_->current], depth_.image ? &depth_ : nullptr, *graphics_);
+        beginGraphics(commands, colors_, depth_.image ? &depth_ : nullptr, *graphics_, extent_);
         if (graphics_->sceneSource) {
             for (const auto* mesh : scene_->draws()) {
                 pushGlobals();
@@ -122,10 +149,6 @@ void ExperimentPass::record(VkCommandBuffer commands, const Camera& camera, floa
     } else {
         pushGlobals();
         vkCmdDispatch(commands, groups_[0], groups_[1], groups_[2]);
-    }
-    for (const auto& use : uses_) {
-        if (use.alternate)
-            use.image->current ^= 1u;
     }
 }
 

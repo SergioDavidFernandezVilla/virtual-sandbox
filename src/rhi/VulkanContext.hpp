@@ -1,6 +1,7 @@
 #pragma once
 #include "core/DeletionQueue.hpp"
 #include "core/Types.hpp"
+#include "core/TelemetryStats.hpp"
 #include <vk_mem_alloc.h>
 
 struct SDL_Window;
@@ -10,6 +11,7 @@ struct Report;
 struct VulkanContext {
     VulkanContext(SDL_Window* window, Report& report);
     ~VulkanContext();
+    MemoryBudget memoryBudget() const;
 
     VkInstance instance = VK_NULL_HANDLE;
     VkSurfaceKHR surface = VK_NULL_HANDLE;
@@ -21,6 +23,7 @@ struct VulkanContext {
     VmaAllocator allocator = nullptr;
 
 private:
+    bool memoryBudgetSupported_ = false;
     DeletionQueue cleanup_;
 };
 }

@@ -27,6 +27,8 @@ public:
     bool previewing(PreviewSource source) const { return preview_ && preview_->source == source; }
     void preview(PreviewSource source, const std::string& id, const TransformComponent& transform);
     void preview(PreviewSource source, const SetMesh& edit);
+    void preview(PreviewSource source, const SetSprite2D& edit);
+    void validateSprite(std::function<void(const Sprite2DComponent&)> fn) { validateSprite_ = std::move(fn); }
     void preview(PreviewSource source, const SetLight& edit);
     void finishPreview(PreviewSource source);
     void cancelPreview();
@@ -46,6 +48,7 @@ private:
         SceneEntity before;
         std::string_view label;
     };
+    std::function<void(const Sprite2DComponent&)> validateSprite_;
     void apply(const Snapshot& from, const Snapshot& to);
     void prepareHistory(const Entry& entry, bool undoing);
     Change perform(const SceneOp& op);

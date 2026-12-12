@@ -1,65 +1,16 @@
+#include "editor/AssetsPanel.hpp"
 #include "editor/ViewportPanel.hpp"
 #include "editor/SceneEditor.hpp"
+#include "scene/ViewportMath.hpp"
+#include "rhi/ImGuiLayer.hpp"
 #include "sandbox/CameraControls.hpp"
 #include "sandbox/Experiment.hpp"
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 
 namespace vsb {
 namespace {
-void nextControl(float width) {
-    if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + width <
-        ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x)
-        ImGui::SameLine();
-}
-
-bool button(const char* label) {
-    nextControl(ImGui::CalcTextSize(label).x + 2 * ImGui::GetStyle().FramePadding.x);
-    return ImGui::Button(label);
-}
-
-bool toolbar(Experiment& experiment, ViewportState& state, std::optional<EditorAction>& action, float delta) {
-    if (ImGui::Button(state.playing ? "Pause" : "Play")) {
-        state.playing = !state.playing;
-        state.step = false;
-    }
-    ImGui::BeginDisabled(state.playing);
-    if (button("Step +1"))
-        state.step = true;
-    ImGui::EndDisabled();
-    if (button("Reset Sim"))
-        experiment.resetSimulation();
-    if (button("Reload (F5)"))
-        action = EditorAction{EditorActionKind::reload};
-    const auto cameraWidth = ImGui::CalcTextSize("Orbit").x + ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().FramePadding.x;
-    nextControl(cameraWidth);
-    ImGui::SetNextItemWidth(cameraWidth);
-    int mode = experiment.camera.mode() == CameraMode::orbit ? 0 : 1;
-    if (ImGui::Combo("##camera-mode", &mode, "Orbit\0Free\0"))
-        experiment.camera.setMode(mode == 0 ? CameraMode::orbit : CameraMode::free);
-    if (button("Reset Cam"))
-        experiment.camera.reset();
-    if (button("Capture PNG"))
-        action = EditorAction{EditorActionKind::capture};
-    const auto extent = experiment.draw.extent;
-    char stats[96];
-    std::snprintf(stats, sizeof(stats), "%ux%u  |  %.0f FPS  |  %.2f ms GPU", extent.width,
-        extent.height, delta > 0.0f ? 1.0f / delta : 0.0f, experiment.profiler.last().total);
-    constexpr auto retryLabel = "Retry resize";
-    const auto retryWidth = ImGui::CalcTextSize(retryLabel).x + 2 * ImGui::GetStyle().FramePadding.x;
-    nextControl(std::max(ImGui::CalcTextSize(stats).x, retryWidth));
-    if (state.resizeFailed) {
-        const bool retry = ImGui::Button(retryLabel);
-        ImGui::SetItemTooltip("Viewport resize failed. The previous render target is still in use.");
-        return retry;
-    }
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%s", stats);
-    return false;
-}
-
 constexpr float minimumImagePixels = 16;
 
 bool usableImage(ImVec2 area, ImVec2 scale) {
@@ -80,26 +31,35 @@ void ViewportPanel::imageInput(Experiment& experiment, SceneEditor& editor, ImGu
     const bool hovered = ImGui::IsItemHovered();
     if (io.AppFocusLost || ImGui::GetDragDropPayload() ||
         ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+        editor.blocked = true;
         if (editor.document)
             editor.document->commands.cancelPreview(PreviewSource::gizmo);
         resetSceneInput();
         return;
     }
 
-    const bool canStart = hovered && !ImGui::IsAnyItemActive();
+    // WantCaptureMouse includes the viewport window itself. Use the actual item owner.
+    const bool canStart = hovered && !ImGui::IsAnyItemActive() && !io.WantTextInput;
+    const glm::vec2 mouse{io.MousePos.x, io.MousePos.y};
+    const glm::vec2 size{rect.width, rect.height};
+    const glm::vec2 extent{experiment.draw.extent.width, experiment.draw.extent.height};
+    const auto uv = (mouse - glm::vec2{rect.x, rect.y}) / size;
+    overlay(experiment, editor, rect);
     if (editor.document && gizmo(editor, experiment, rect, canStart && gesture_ == Gesture::none)) {
+        editor.blocked = true;
         clearGesture();
         return;
     }
 
-    const bool free = experiment.camera.mode() == CameraMode::free;
+    const bool free = !editor.view2D && experiment.camera.mode() == CameraMode::free;
     if (gesture_ == Gesture::none && canStart) {
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && (!free || (editor.document && !io.KeyShift))) {
+            press_ = mouse;
             gestureButton_ = ImGuiMouseButton_Left;
             if (io.KeyShift)
                 gesture_ = Gesture::pan;
             else
-                gesture_ = editor.document ? Gesture::pick : Gesture::orbit;
+                gesture_ = editor.document ? Gesture::pick : editor.view2D ? Gesture::pan : Gesture::orbit;
         } else if (!free && ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) {
             gestureButton_ = ImGuiMouseButton_Middle;
             gesture_ = Gesture::pan;
@@ -112,19 +72,30 @@ void ViewportPanel::imageInput(Experiment& experiment, SceneEditor& editor, ImGu
     }
 
     if (gesture_ == Gesture::pick) {
-        const auto movement = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left);
-        if (movement.x != 0 || movement.y != 0)
-            gesture_ = free ? Gesture::none : Gesture::orbit;
-        if (gesture_ == Gesture::pick && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && hovered) {
-            const glm::vec2 uv{(io.MousePos.x - rect.x) / rect.width, (io.MousePos.y - rect.y) / rect.height};
-            const auto ray = experiment.camera.screen_to_ray(uv, rect.width / rect.height);
-            editor.select(editor.document->scene.pick_entity(ray.origin, ray.direction).value_or(""));
+        if (pastThreshold(mouse - press_, {io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y}))
+            gesture_ = free ? Gesture::none : editor.view2D ? Gesture::pan : Gesture::orbit;
+        if (gesture_ == Gesture::pick && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && canStart) {
+            auto& scene = editor.document->scene;
+            if (editor.view2D) {
+                editor.select(pickSprite(scene, worldPoint(experiment.view2D, extent, uv)));
+            } else {
+                const auto ray = experiment.camera.screen_to_ray(uv, extent.x / extent.y);
+                editor.select(scene.pick_entity(ray.origin, ray.direction).value_or(""));
+            }
         }
     }
     if (gestureButton_ >= 0 && !ImGui::IsMouseDown(gestureButton_))
         clearGesture();
     const bool keyboard = !io.WantTextInput && !ImGui::IsAnyItemActive() && ImGui::IsWindowFocused() &&
                           (hovered || gesture_ == Gesture::free);
+    if (editor.view2D) {
+        auto& camera = experiment.view2D;
+        if (gesture_ == Gesture::pan)
+            camera.pos -= glm::vec2{io.MouseDelta.x, -io.MouseDelta.y} * extent / size / camera.zoom;
+        if (canStart && io.MouseWheel)
+            zoomAt(camera, extent, uv, io.MouseWheel);
+        return;
+    }
     cameraControls(experiment.camera, delta, keyboard, canStart, gesture_ == Gesture::orbit,
                    gesture_ == Gesture::pan, gesture_ == Gesture::free, !editor.document);
 }
@@ -132,8 +103,9 @@ void ViewportPanel::imageInput(Experiment& experiment, SceneEditor& editor, ImGu
 void ViewportPanel::draw(Experiment* experiment, std::uint64_t texture, float delta, bool& visible,
                          ViewportState& state, std::optional<EditorAction>& action, SceneEditor& editor) {
     state.renderedImage = false;
-    state.resize.reset();
+    editor.blocked = false;
     const auto suspend = [&] {
+        state.resize.reset();
         candidate_ = {};
         if (editor.document)
             editor.document->commands.cancelPreview(PreviewSource::gizmo);
@@ -148,26 +120,11 @@ void ViewportPanel::draw(Experiment* experiment, std::uint64_t texture, float de
             ImGui::TextDisabled("Open an experiment to render it here.");
             suspend();
         } else {
-            if (editor.document)
-                sceneShortcuts(editor);
-            const auto space = ImGui::GetContentRegionAvail();
-            const float row = ImGui::GetFrameHeightWithSpacing();
-            const bool compact = space.x < ImGui::GetFontSize() * 30 || space.y < 5 * row;
-            bool retry = false;
-            if (compact) {
-                if (ImGui::Button(state.resizeFailed ? "Resize failed###viewport-controls" : "Controls...###viewport-controls"))
-                    ImGui::OpenPopup("Viewport controls");
-                if (ImGui::BeginPopup("Viewport controls")) {
-                    retry = toolbar(*experiment, state, action, delta);
-                    if (editor.document)
-                        sceneToolbar(editor, true);
-                    ImGui::EndPopup();
-                }
-            } else {
-                retry = toolbar(*experiment, state, action, delta);
-                if (editor.document)
-                    sceneToolbar(editor, false);
-            }
+            state.target.refresh(experiment->graph());
+            std::erase_if(state.target.choices, [&](const auto& id) { return !experiment->target(id).inspectable; });
+            if (!experiment->target(state.target.name).inspectable)
+                state.target.name = "final";
+            const bool retry = toolbar(*experiment, editor, state, action, delta);
             if (retry) {
                 sizeSent_ = false;
                 state.resizeFailed = false;
@@ -184,6 +141,7 @@ void ViewportPanel::draw(Experiment* experiment, std::uint64_t texture, float de
                 static_cast<std::uint32_t>(std::round(area.y * scale.y))};
             const auto now = std::chrono::steady_clock::now();
             if (candidate_ != measured) {
+                state.resize.reset();
                 candidate_ = measured;
                 changed_ = now;
                 sizeSent_ = false;
@@ -194,7 +152,7 @@ void ViewportPanel::draw(Experiment* experiment, std::uint64_t texture, float de
                 sizeSent_ = true;
             }
 
-            const auto extent = experiment->draw.extent;
+            const auto extent = experiment->target(state.target.name).extent;
             const auto fit = std::min(area.x / static_cast<float>(extent.width),
                                       area.y / static_cast<float>(extent.height));
             const ImVec2 image{fit * static_cast<float>(extent.width), fit * static_cast<float>(extent.height)};
@@ -210,10 +168,19 @@ void ViewportPanel::draw(Experiment* experiment, std::uint64_t texture, float de
                 ImGui::GetColorU32(ImGuiCol_DockingEmptyBg), ImGui::GetStyle().ChildRounding);
             ImGui::SetCursorScreenPos({origin.x + (area.x - image.x) * 0.5f,
                                        origin.y + (area.y - image.y) * 0.5f});
-            const auto imageOrigin = ImGui::GetCursorScreenPos();
-            ImGui::Image(texture, image);
+            ImGuiLayer::drawViewportImage(texture, image);
             state.renderedImage = true;
-            imageInput(*experiment, editor, {imageOrigin.x, imageOrigin.y, image.x, image.y}, delta);
+            const auto min = ImGui::GetItemRectMin();
+            const auto size = ImGui::GetItemRectSize();
+            if (state.target.name == "final" && !assetDrop(editor,*experiment,true)) {
+                imageInput(*experiment, editor, {min.x, min.y, size.x, size.y}, delta);
+                if (editor.document && gesture_ == Gesture::none)
+                    editor.sceneShortcuts();
+            } else {
+                if (editor.document)
+                    editor.document->commands.cancelPreview(PreviewSource::gizmo);
+                resetSceneInput();
+            }
         }
     } else {
         suspend();

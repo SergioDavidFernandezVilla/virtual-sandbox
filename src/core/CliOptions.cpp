@@ -76,6 +76,8 @@ void parseCli(int argc, char** argv, CliOptions& options) {
             options.createProject = pathFromText(value());
         else if (flag == "--config-dir")
             options.configDir = pathFromText(value());
+        else if (flag == "--telemetry-dir")
+            options.telemetryDir = pathFromText(value());
         else if (flag == "--name")
             options.projectName = value();
         else if (flag == "--template") {

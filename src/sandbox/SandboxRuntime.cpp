@@ -1,5 +1,7 @@
 #include "sandbox/SandboxRuntime.hpp"
 #include "core/CliOptions.hpp"
+#include "core/Telemetry.hpp"
+#include <algorithm>
 #include <iostream>
 
 namespace vsb {
@@ -12,6 +14,8 @@ void appendFiles(std::vector<std::filesystem::path>& paths, const Manifest& mani
             paths.push_back(spec.initFile);
     }
     for (const auto& pass : manifest.passes) {
+        if (pass.render2D)
+            continue; // The compiler adds the built-in shaders to its dependency index.
         if (pass.graphics) {
             paths.push_back(pass.graphics->vertex);
             paths.push_back(pass.graphics->fragment);
@@ -47,7 +51,10 @@ SandboxRuntime::SandboxRuntime(const VulkanContext& gpu, const CliOptions& optio
     if (!options.headless && options.hotReload)
         watch(*initial, false);
     try {
-        activate(*initial, scene_.get(), false);
+        ShaderCompiler compiler(nullptr, {}, report_.telemetry);
+        activate(*initial, scene_.get(), false, false, compiler);
+        if (!options.headless && options.hotReload)
+            watch(*initial, true);
     } catch (const ExperimentError& error) {
         report_.shaderErrors.push_back(error.detail);
         throw;
@@ -57,26 +64,31 @@ SandboxRuntime::SandboxRuntime(const VulkanContext& gpu, const CliOptions& optio
     }
 }
 
-void SandboxRuntime::activate(const Manifest& manifest, SceneDocument* scene, bool preserve, bool forceAssets) {
+void SandboxRuntime::activate(const Manifest& manifest, SceneDocument* scene, bool preserve, bool forceAssets,
+                              ShaderCompiler& compiler) {
     auto config = manifest.camera;
     if (options_.camera) {
         const auto& value = *options_.camera;
         config.position = {value[0], value[1], value[2]};
         config.target = {value[3], value[4], value[5]};
     }
+    const TelemetrySpan build(report_.telemetry, "candidate_build", manifest.name);
     auto next = std::make_unique<Experiment>(gpu_, manifest,
         viewportExtent_.value_or(experimentExtent(manifest, options_)), config,
-        textures_, preserve ? current_.get() : nullptr, forceAssets, scene);
+        textures_, preserve ? current_.get() : nullptr, forceAssets, scene, compiler, report_.telemetry);
     std::vector<PassTiming> timings;
     std::vector<std::filesystem::path> shaders;
-    for (const auto& pass : manifest.passes) {
-        timings.push_back({pass.name});
-    }
+    for (const auto index : manifest.graph.order)
+        timings.push_back({manifest.passes[index].name});
     appendFiles(shaders, manifest);
     if (scene)
-        for (const auto& id : scene->scene.orderedIds())
-            if (const auto mesh = scene->scene.entity(id).mesh)
-                shaders.push_back(next->sceneGpu()->meshPath(mesh->mesh));
+        for (const auto& id : scene->scene.orderedIds()) {
+            const auto entity = scene->scene.entity(id);
+            if (entity.mesh)
+                shaders.push_back(next->sceneGpu()->meshPath(entity.mesh->mesh));
+            if (entity.sprite2D && !entity.sprite2D->textureFile.empty())
+                shaders.push_back(scene->source.parent_path() / shaderPathFromUtf8(entity.sprite2D->textureFile));
+        }
     if (current_) {
         VK_CHECK(vkDeviceWaitIdle(gpu_.device));
         if (preserve)
@@ -96,14 +108,25 @@ void SandboxRuntime::activate(const Manifest& manifest, SceneDocument* scene, bo
     activeShaders_ = std::move(shaders);
     activeManifest_ = manifest;
     current_ = std::move(next);
+    ++generation_;
+    compiled_ = compiler.takeCompiled();
+    if (scene)
+        scene->commands.validateSprite([this](const auto& sprite) {
+            current_->prepareSprite(gpu_, textures_, *scene_, sprite);
+        });
     if (scene)
         scene->commands.validateMesh([this](const std::string& name) { current_->sceneGpu()->prepareMesh(name); });
 }
 
 void SandboxRuntime::watch(const Manifest& manifest, bool includeActive) {
     std::vector<std::filesystem::path> paths{manifest.path};
+    if (scene_)
+        paths.push_back(scene_->path);
     if (includeActive)
         paths.insert(paths.end(), activeShaders_.begin(), activeShaders_.end());
+    for (const auto& [dependency, shaders] : compiled_.dependents)
+        paths.push_back(dependency);
+    paths.insert(paths.end(), failedDependencies_.begin(), failedDependencies_.end());
     appendFiles(paths, manifest);
     watcher_.watch(paths);
 }
@@ -119,17 +142,30 @@ bool SandboxRuntime::attempt(std::filesystem::path path, bool preserve, bool for
     const bool watchFiles = !options_.headless && options_.hotReload;
     const bool keepLoadIssue = background && issue_ && !issue_->reload && issue_->path != path;
     report_.declarative = true;
+    ShaderCompiler compiler(background && current_ ? &compiled_ : nullptr, pendingChanges_, report_.telemetry);
+    std::optional<Manifest> candidate;
     try {
         std::unique_ptr<SceneDocument> next;
         auto* retained = preserve ? scene_.get() : nullptr;
-        const auto manifest = retained ?
-            readManifest(retained->pipeline.empty() ? retained->source : retained->pipeline, retained) :
-            readSandboxManifest(path, next);
+        if (retained && activeManifest_ && std::ranges::any_of(activeManifest_->passes, &PassSpec::render2D) &&
+            !retained->commands.dirty_since_save() && !retained->commands.previewing(PreviewSource::inspector) &&
+            !retained->commands.previewing(PreviewSource::gizmo) &&
+            (!background || pendingChanges_.contains(shaderDependencyPath(retained->path))))
+            retained = nullptr;
+        {
+            const TelemetrySpan load(report_.telemetry, "scene_load");
+            candidate = retained ?
+                readManifest(retained->pipeline.empty() ? retained->source : retained->pipeline, retained) :
+                readSandboxManifest(path, next);
+        }
+        const auto& manifest = *candidate;
         if (watchFiles && (preserve || !current_))
             watch(manifest, true);
-        activate(manifest, retained ? retained : next.get(), preserve, forceAssets);
+        activate(manifest, retained ? retained : next.get(), preserve, forceAssets, compiler);
         if (!retained)
             scene_ = std::move(next);
+        pendingChanges_.clear();
+        failedDependencies_.clear();
         if (watchFiles)
             watch(manifest, true);
         if (!keepLoadIssue)
@@ -140,6 +176,11 @@ bool SandboxRuntime::attempt(std::filesystem::path path, bool preserve, bool for
         showError(error.detail);
     } catch (const std::exception& error) {
         showError({displayPath(path), 0, error.what()});
+    }
+    if (watchFiles && candidate && (preserve || !current_)) {
+        const auto& discovered = compiler.discoveredPaths();
+        failedDependencies_.insert(discovered.begin(), discovered.end());
+        watch(*candidate, true);
     }
     if (!keepLoadIssue)
         issue_ = RuntimeIssue{std::move(path), preserve, report_.shaderErrors.front()};
@@ -169,11 +210,14 @@ bool SandboxRuntime::resize(VkExtent2D extent) {
     }
     try {
         const auto camera = current_->camera.state();
+        const auto view = current_->view2D;
         const auto manifest = *activeManifest_;
         const auto errors = report_.shaderErrors;
         viewportExtent_ = extent;
-        activate(manifest, scene_.get(), true);
+        ShaderCompiler compiler(&compiled_, {}, report_.telemetry);
+        activate(manifest, scene_.get(), true, false, compiler);
         current_->camera.update(camera);
+        current_->view2D = view;
         report_.shaderErrors = errors;
         return true;
     } catch (const std::exception& error) {
@@ -190,11 +234,15 @@ void SandboxRuntime::unload() {
             beforeReplace_();
     }
     current_.reset();
+    ++generation_;
     scene_.reset();
     activeManifest_.reset();
     viewportExtent_.reset();
     manifestPath_.clear();
     activeShaders_.clear();
+    compiled_ = {};
+    pendingChanges_.clear();
+    failedDependencies_.clear();
     issue_.reset();
     watcher_.watch({});
     report_.experiment.clear();
@@ -205,6 +253,8 @@ void SandboxRuntime::unload() {
 }
 
 bool SandboxRuntime::reload(bool manual, bool forceAssets) {
+    if (playback_.active())
+        return false;
     if (manifestPath_.empty()) {
         if (manual) {
             showError({"", 0, "No experiment to reload"});
@@ -212,8 +262,14 @@ bool SandboxRuntime::reload(bool manual, bool forceAssets) {
         }
         return false;
     }
-    if (!manual && (options_.headless || !options_.hotReload || !watcher_.changed()))
-        return false;
+    if (!manual) {
+        if (options_.headless || !options_.hotReload)
+            return false;
+        const auto changes = watcher_.changed();
+        if (changes.empty())
+            return false;
+        pendingChanges_.insert(changes.begin(), changes.end());
+    }
     return attempt(scene_ ? scene_->path : manifestPath_, true, forceAssets, !manual);
 }
 }

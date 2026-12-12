@@ -1,4 +1,5 @@
 #include "sandbox/ExperimentPass.hpp"
+#include "rhi/RenderGraphExecutor.hpp"
 #include <algorithm>
 
 namespace vsb {
@@ -13,23 +14,12 @@ struct Slot {
     GpuBuffer* buffer = nullptr;
     TextureAsset* texture = nullptr;
     bool read = false;
-    bool write = false;
     bool alternate = false;
+    VkSampler sampler = VK_NULL_HANDLE;
 };
 
-VkPipelineStageFlags2 pipelineStages(VkShaderStageFlags stages) {
-    VkPipelineStageFlags2 result = VK_PIPELINE_STAGE_2_NONE;
-    if (stages & VK_SHADER_STAGE_COMPUTE_BIT)
-        result |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-    if (stages & VK_SHADER_STAGE_VERTEX_BIT)
-        result |= VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
-    if (stages & VK_SHADER_STAGE_FRAGMENT_BIT)
-        result |= VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-    return result;
-}
-
 bool compatible(const Slot& slot, const ResourceBinding& binding) {
-    if (slot.texture)
+    if (slot.sampler)
         return binding.type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
                binding.type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
     if (slot.image)
@@ -41,16 +31,17 @@ std::vector<Slot> passSlots(const PassSpec& pass, GpuResources& resources) {
     std::vector<Slot> slots;
     const auto add = [&](const std::string& name, bool read) {
         auto existing = std::ranges::find(slots, name, &Slot::name);
-        if (!read && existing != slots.end() && existing->buffer) {
-            existing->write = true;
+        if (!read && existing != slots.end() && existing->buffer)
             return;
-        }
         if (const auto image = resources.images.find(name); image != resources.images.end())
-            slots.push_back({name, &image->second, nullptr, nullptr, read, !read, existing != slots.end()});
+            slots.push_back({name, &image->second, nullptr, nullptr, read, existing != slots.end(),
+                read && std::ranges::find(pass.sampled, name) != pass.sampled.end() ?
+                    resources.fieldSampler->handle : VK_NULL_HANDLE});
         else if (const auto texture = resources.textures.find(name); texture != resources.textures.end())
-            slots.push_back({name, nullptr, nullptr, texture->second.get(), true, false, false});
+            slots.push_back({name, nullptr, nullptr, texture->second.get(), true, false,
+                             texture->second->sampler->handle});
         else
-            slots.push_back({name, nullptr, &resources.buffers.at(name), nullptr, read, !read, false});
+            slots.push_back({name, nullptr, &resources.buffers.at(name), nullptr, read, false});
     };
     for (const auto& input : pass.inputs)
         add(input, true);
@@ -69,13 +60,13 @@ void bindSamplers(const Manifest& manifest, const PassSpec& pass,
     if (textures.empty() || samplers.size() > textures.size())
         invalid(manifest, pass, "Separate samplers require sampled textures");
     if (samplers.size() != textures.size()) {
-        const auto* first = textures.front()->texture;
+        const auto first = textures.front()->sampler;
         const bool shared = samplers.size() == 1 && std::ranges::all_of(textures, [&](const Slot* slot) {
-            return slot->texture->sampler == first->sampler;
+            return slot->sampler == first;
         });
         if (!shared)
             invalid(manifest, pass, "Use one sampler per sampled texture or a shared sampler with identical settings");
-        result.push_back({nullptr, nullptr, false, samplers.front()->binding, {}, first, VK_DESCRIPTOR_TYPE_SAMPLER});
+        result.push_back({nullptr, nullptr, false, samplers.front()->binding, nullptr, VK_DESCRIPTOR_TYPE_SAMPLER, first, {}, 0});
         return;
     }
 
@@ -102,8 +93,8 @@ void bindSamplers(const Manifest& manifest, const PassSpec& pass,
                 ++cursor;
             matches[i] = textures[cursor++];
         }
-        result.push_back({nullptr, nullptr, false, samplers[i]->binding, {},
-                          matches[i]->texture, VK_DESCRIPTOR_TYPE_SAMPLER});
+        result.push_back({nullptr, nullptr, false, samplers[i]->binding, nullptr,
+                          VK_DESCRIPTOR_TYPE_SAMPLER, matches[i]->sampler, {}, 0});
     }
 }
 }
@@ -152,14 +143,9 @@ std::vector<ResourceUse> bindResources(const Manifest& manifest, const PassSpec&
         if (!mapping[i])
             invalid(manifest, pass, "No resource matches reflected binding '" + binding.name + "'");
         const auto& slot = slots[*mapping[i]];
-        VkAccessFlags2 access = VK_ACCESS_2_NONE;
-        if (slot.read)
-            access |= slot.texture ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT : VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
-        if (slot.write)
-            access |= VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
         separate[*mapping[i]] = binding.type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-        result.push_back({slot.image, slot.buffer, slot.alternate, binding.binding,
-                          {pipelineStages(binding.stages), access}, slot.texture, binding.type});
+        result.push_back({slot.image, slot.buffer, slot.alternate, binding.binding, slot.texture,
+                          binding.type, slot.sampler, slot.name, renderGraphStages(binding.stages)});
     }
     std::vector<const Slot*> sampled;
     for (std::size_t i = 0; i < slots.size(); ++i) {

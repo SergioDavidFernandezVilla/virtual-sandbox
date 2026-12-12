@@ -121,12 +121,13 @@ void readCamera(ShaderLayout& result, const SpvReflectDescriptorBinding& binding
 VkFormat imageFormat(const SpvReflectDescriptorBinding& binding, const PassSpec& pass) {
     if (binding.image.dim == SpvDim2D && !binding.image.arrayed && !binding.image.ms) {
         switch (binding.image.image_format) {
+        case SpvImageFormatR32f: return VK_FORMAT_R32_SFLOAT;
         case SpvImageFormatRgba8: return VK_FORMAT_R8G8B8A8_UNORM;
         case SpvImageFormatRgba16f: return VK_FORMAT_R16G16B16A16_SFLOAT;
         default: break;
         }
     }
-    invalid(pass, "Storage images must be non-array 2D rgba8 or rgba16f");
+    invalid(pass, "Storage images must be non-array 2D rgba8, rgba16f or r32f");
 }
 }
 

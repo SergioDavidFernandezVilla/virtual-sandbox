@@ -48,11 +48,17 @@ color = [0.85, 0.35, 0.2, 1.0]
 
 Each `id` is unique and stable. An empty `parent` marks a root entity. The world matrix multiplies the parent's world matrix by the local TRS with XYZ Euler rotations in degrees. `mesh` accepts a `[meshes]` alias or a scene-relative GLB or glTF path. `visible` defaults to `true`, and `color` is linear RGBA. `light` accepts `type` (`directional` or `point`), RGB `color`, `intensity`, and `range`. A directional light points along its local negative Z axis.
 
-Use **Hierarchy** to select, duplicate, rename, delete, or drag an entity onto a new parent. Drop it in the area below the hierarchy to make it a root entity. Use **Inspector** to edit TRS and components. Click in the viewport to select the nearest mesh. Q selects without a gizmo, W translates, E rotates, and R scales. Use **Local / World** to change spaces, Ctrl+Z to undo, Ctrl+Y or Ctrl+Shift+Z to redo, and Ctrl+S to save. Each TRS drag adds one entry to the history shared with MCP.
+In **Hierarchy**, filter by name or ID. Matching rows retain their ancestors. Drag onto another entity or drop below the tree to return to the root. The editor preserves the world transform and rejects cycles or local shear. Ctrl+D duplicates the selected subtree, remaps internal IDs and keeps the original parent. Delete removes the subtree. Each operation or completed transform gesture creates one undo entry. Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes, and Ctrl+S saves in Edit. Existing files can omit `parent`.
+
+Focus the viewport or hierarchy for Q (select), W (translate), E (rotate), R (scale) and Ctrl+D. Use Local/World and configure position, degrees and scale snapping in the viewport menu. In 3D click the nearest visible mesh bounds. In 2D drag to pan and scroll to zoom around the cursor. A click selects the last visible sprite whose oriented bounds contain the point, using layer, Z order and stable hierarchy traversal. Empty space clears selection. The editor grid, axes and selection guides stay out of captures. Switching interaction modes preserves the declared passes.
+
+The editor starts in **Edit**. **Play** starts a temporary copy at frame zero. **Pause** permits camera navigation and **Step +1** advances one frame at 1/60 s. **Resume** continues playback. **Stop** restores the original selection, scene, cameras, parameters, undo/redo and saved revision and resets simulation resources. Session controls and viewport navigation add no TOML fields. During Play and Pause, saving and reloading are disabled. MCP reads observe the temporary state. Experiment loads and reloads, camera or parameter changes, all scene commands, render jobs and synchronous captures return `play_active`. Finish or cancel queued jobs before entering Play.
 
 An ECS graphics pass uses `source = "scene"` or omits `mesh`. It draws all visible meshes and exposes the object index in `Globals.object_index` at byte offset 20. `SceneObjects` is an automatic `std430` SSBO with 160-byte elements (`mat4 model`, `mat4 inv_model`, `vec4 base_color`, `uvec4 meta`). `meta.x` is the entity index and `meta.y` is the active light count. `SceneLights` is an automatic `std140` UBO with eight 48-byte elements (`vec4 position_type`, `vec4 color_intensity`, `vec4 range`). `position_type.w` is 0 for a directional light and 1 for a point light. `color_intensity.w` stores intensity and `range.x` stores range.
 
-## Persistent resources
+Use **+ Add Component** in Inspector to add a missing Mesh, Light or Sprite2D. A mesh requires a valid alias or file reference. Remove actions apply only to optional components. Undo restores all previous values. Component changes made in Play are temporary. The 2D camera remains a scene setting.
+
+## Render graph resources
 
 ```toml
 [resources]
@@ -66,7 +72,8 @@ particles = { count = 65536, stride = 32, init = "zero" }
 cube = { path = "cube.gltf" }
 ```
 
-- Images support `rgba8` and `rgba16f`. `scale` defaults to 1. Scaled dimensions are rounded to the nearest integer, with a minimum of one pixel. `final` is a reserved scene-sized `rgba8` image. At least one pass must write it.
+- Images support `rgba8`, `rgba16f` and `r32f`. Match the storage image qualifier to its declared format. `scale` defaults to 1. Scaled dimensions are rounded to the nearest integer, with a minimum of one pixel. `final` is a reserved scene-sized `rgba8` image. At least one pass must write it.
+- Ordinary targets are transient. The graph validates their contents against the producers in the frame. SSBOs, ping-pong images, and outputs from `once` passes retain contents for later frames. File textures are imported in shader-read-only layout with valid contents. The executor carries layout and access history for each physical image across frames, including both sides of ping-pong.
 - `ping_pong = true` allocates two images and clears both to zero. An input-only binding reads the current image. An output-only binding writes the current image. When a resource is both an input and an output, the pass reads the current image, writes the alternate image, and makes it current for the next pass or frame. You can name the bindings `trail_in` and `trail_out`, for example.
 - SSBOs contain `count` elements. `stride` must be positive, a multiple of four bytes, and equal to the shader stride. `init = "zero"` clears the buffer on the GPU by default. With `init = "none"`, a pass must write the buffer before its first read.
 - Ctrl+R or **Reset Sim** clears initialized resources, returns to the first ping-pong image, and resets the frame counter, time, and `once` passes. Reload also resets the simulation and preserves compatible parameters.
@@ -110,7 +117,7 @@ outputs = ["trail"]
 params = { decay = 0.92 }
 ```
 
-Pass names are unique, and passes run in declaration order. `once = true` runs the pass when the simulation starts and after a reset or reload. Inputs must be initialized or written by an earlier pass. If a pass lists an SSBO as both input and output, use one read-write binding.
+Pass names are unique. The graph preserves declaration order when dependencies permit it. `once = true` runs the pass when the simulation starts and after a reset or reload. Legacy inputs must be initialized or written by an earlier pass. If a pass lists an SSBO as both input and output, use one read-write binding.
 
 When `dispatch` is omitted, the engine derives the workgroup counts from the first image output, rounding up. Image outputs must have matching dimensions and `local_size_z` must be 1. With `dispatch = "buffer:<name>"`, X is `count / local_size_x` rounded up, and Y and Z are 1. The shader must declare `local_size_y = local_size_z = 1`. `dispatch = [X, Y, Z]` sets the **number of workgroups**. If specified, `workgroup_size` must match the reflected fixed local size.
 
@@ -130,13 +137,61 @@ outputs = ["final"]
 params = { light_dir = [0.5, 1.0, 0.6], roughness = 0.4 }
 ```
 
-A graphics pass binds one `rgba8` or `rgba16f` color output as an attachment. `clear_color` clears it. If omitted, the pass loads the previously initialized contents. `depth` defaults to `true` and enables reverse-Z with a D32 attachment, a clear value of 0, and `GREATER_OR_EQUAL` comparison. `cull` accepts `back` (the default), `front`, and `none`.
+A graphics pass binds `outputs` as an ordered list of distinct `rgba8`, `rgba16f` or `r32f` color attachments. For example, `outputs = ["hdr_color", "ldr_color"]` assigns those resources to fragment output locations 0 and 1. A single entry such as `outputs = ["final"]` still binds location 0. Attachments may have different formats but must have equal pixel dimensions. The number of attachments must fit the GPU's `maxColorAttachments` limit.
 
-Each vertex occupies 32 bytes. Available attributes are `vec3` position (location 0, offset 0), `vec3` normal (location 1, offset 16), `float` U (location 2, offset 12), and `float` V (location 3, offset 28). The fragment shader writes color at location 0.
+`clear_color` clears every color attachment to the given value. If omitted, every attachment must have initialized contents for `LOAD`. Subsequent passes may declare any of the color images in `inputs` and read them through matching storage image bindings. `depth` defaults to `true` and enables reverse-Z with a D32 attachment, a clear value of 0, and `GREATER_OR_EQUAL` comparison. `cull` accepts `back` (the default), `front`, and `none`.
+
+Each vertex occupies 32 bytes. Available attributes are `vec3` position (location 0, offset 0), `vec3` normal (location 1, offset 16), `float` U (location 2, offset 12), and `float` V (location 3, offset 28). Use `layout(location = N)` in GLSL or `SV_TargetN` in Slang for the corresponding fragment output.
+
+## Pass dependencies and access types
+
+`inputs` and `outputs` define resource bindings and retain their existing order. The engine assigns `storage_read` and `storage_write` to storage descriptors, `sampled_read` to imported textures, `color_write` to color attachments, and `depth_write` to internal depth attachments. Reset, readback, and other engine transfers use `transfer_src` or `transfer_dst` as appropriate. Reflection supplies the shader stages. The graph inserts resource barriers and layout transitions before recording each pass.
+
+Passes can add `depends_on = ["producer"]` and an `accesses` table keyed by resource. An entry lists the uses that agree with that pass's bindings. For example, `accesses = { field = ["sampled_read"], final = ["color_write"] }` uses a generated image as a sampled input to a graphics pass. Bind `field` as a matching `sampler2D` (or a separate image and sampler), with nearest filtering and clamp addressing for generated images. `render_2d` samples all its image inputs by default. When a pass opts into explicit accesses, the graph can place a later, unique producer ahead of a read that has neither initial contents nor an earlier writer. It reports unknown resources, missing or ambiguous writers, incompatible access types, and dependency cycles.
+
+## Instanced 2D passes and scenes
+
+An optional `sprite2d.texture_file` points to a PNG, JPEG or HDR file relative to the scene. It is mutually exclusive with `texture`, which still selects a declared pass input. For example, `sprite2d = { kind = "quad", size = [64, 64], texture_file = "art/Tile 01.png" }` registers an external sampled image for the 2D passes. Save As rebases the path. No changes to an external pipeline are needed.
+
+
+```toml
+[scene]
+name = "field"
+pipeline = "pipeline.toml"
+
+[scene.camera2d]
+pos = [0, 0]
+zoom = 1.0
+
+[[entity]]
+id = "field"
+sprite2d = { kind = "heatmap", texture = "field", size = [256, 144], layer = -1 }
+
+[[entity]]
+id = "marker"
+pos = [25, 10, 0]
+sprite2d = { kind = "ring", size = [32, 32], thickness = 3, color = [1, 1, 1, 0.5], layer = 2 }
+```
+
+Use the following pass in the scene's pipeline after a producer of `field` and `final`. The pipeline can also be declared inline in the `.vsb.toml`.
+
+```toml
+[[pass]]
+name = "draw_2d"
+type = "render_2d"
+inputs = ["field"]
+outputs = ["final"]
+```
+
+- A 2D pass draws the visible `sprite2d` components to one color target. Specify `clear_color` to clear it, or omit the field to load contents from its producer. The target cannot also appear in the 2D inputs. A graphics pass can supply the background. The 2D pass uses the engine's vertex and fragment shaders.
+- The orthographic camera centers `pos` in the target. World X points right and world Y points up. At zoom 1, one world unit spans one target pixel. Zoom scales both axes evenly. The editor and headless renderer use the same projection and `DrawImage` path at equal target sizes. The editor viewport can resize the target. The camera and sprite positions use world units, and each sprite inherits its entity's XY transform, including its parent.
+- Sprite kinds are `quad` (optional `texture`), `heatmap` (required `texture`), `rounded_rect`, `circle`, `line`, and `ring`. Textures name image inputs or file textures. `size` gives the local width and height around the origin. `uv = [u0, v0, u1, v1]` defaults to `[0, 0, 1, 1]`, with V increasing down the image. `radius` sets rounded corners. Circles and rings use half the smaller dimension as the outer radius. `line` runs from the local origin to `end = [x, y]`. `thickness` sets the stroke width of lines and rings. The heatmap takes the red channel from the same frame and maps 0 to blue and 1 to orange.
+- `layer` and `z_order` default to 0. Lower values render first. Ties preserve the scene's stable entity traversal order. Consecutive matching texture and material instances share a draw. A texture or material change starts a new draw in place. Instances are packed in bounded storage buffer pages. The previous experiment submission completes before the CPU modifies those buffers or descriptors.
+- `color` is linear RGBA and defaults to opaque white. The fragment shader multiplies RGB by the final alpha after combining tint, texture, and analytic SDF edge coverage. For both RGB and alpha, blending uses `ADD`, source factor `ONE`, and destination factor `ONE_MINUS_SRC_ALPHA`. Thus `out.rgb = src.rgb + dst.rgb * (1 - src.a)` and `out.a = src.a + dst.a * (1 - src.a)` for premultiplied color. A 2D clear premultiplies its RGB. A background loaded from an earlier pass should be opaque or already premultiplied. Captures retain the RGBA bytes of `DrawImage`, and the editor composites the premultiplied 2D image over its background.
 
 ## Shader conventions
 
-All paths are relative to the manifest. GLSL uses `main` in `.comp`, `.vert`, or `.frag` files compiled with `glslc`. Slang uses `computeMain`, `vertexMain`, or `fragmentMain` with `slangc`. The runtime watches the TOML, shaders, and referenced meshes. Press F5 to reload their dependencies as well.
+All manifest paths are relative to the manifest. GLSL uses `main` in `.comp`, `.vert`, or `.frag` files compiled with `glslc`. Slang uses `computeMain`, `vertexMain`, or `fragmentMain` with `slangc`. In windowed mode, the runtime watches the TOML, shaders, referenced assets, and transitive shader files reported by the compiler through `#include` and `import`. Editing a shared header recompiles its dependent shader stages together. If compilation fails, the last valid pipeline stays active and the existing dependencies remain watched so fixing the header can trigger recovery. Press F5 to force a full shader rebuild.
 
 **Bindings.** Use individual descriptors in set 0. Storage images are 2D and require an explicit format. In GLSL, use `readonly` for inputs, `writeonly` for outputs, and `std430` for SSBOs. In Slang, use `RWTexture2D` with `[[vk::image_format("rgba8")]]` or `rgba16f` and access it according to its declared role. The engine binds matching names first, then assigns remaining resources in input and output order by ascending binding number. Guard against out-of-bounds access. Bindings shared by vertex and fragment stages must have compatible types, formats, and layouts.
 
@@ -187,6 +242,12 @@ Save this TOML as `project.vsb.toml` at the project root. Use a project-relative
 
 Recent projects and `standalone_layout.ini` are stored in the SDL preference directory. `--config-dir <dir>` overrides it. Standalone captures go to `captures/` inside that directory. Resizing the viewport rebuilds resources and resets simulation state while preserving the camera and compatible parameters.
 
+### Workspace tools
+
+- **View → Assets** indexes the active project, or the experiment directory in standalone mode. Enter a filename or extension, open a scene, or select a model or texture and choose **Assign** or **Instantiate**. Assigning a texture uses a quad in a scene with a 2D pass. Opening a scene uses the existing unsaved-changes prompt.
+- The viewport **View** selector lists produced images in graph order. Narrow layouts move it to **...**. Intermediate views use opaque RGB for RGBA8, positive `x/(1+x)` for RGBA16F and grayscale clamped to [0,1] for R32F and reverse-Z depth. Guides and picking belong to `final`. A missing target falls back to `final`. PNG captures always read `final`.
+- In **Console & Profiler**, **Pipeline & Profiler** shows current pass timings, the last 30 rendered frames' mean GPU time, memory budget when available and resident process memory. **MCP** shows connection status, engine-session calls, estimated input/output tokens and progress for the current asynchronous render job. **Cancel** uses the same job ID and cancellation path as `cancel_job`. JSONL remains opt-in.
+
 ## Headless tests
 
 ```powershell
@@ -195,6 +256,10 @@ Recent projects and `standalone_layout.ini` are stored in the SDL preference dir
 ```
 
 Expect exit code 0, a valid PNG, `shader_errors: []`, and `validation_errors: []`. A load diagnostic reports `file`, `line`, and `message`. Line 0 indicates the diagnostic has no associated source line.
+
+`experiments/mrt_smoke/experiment.toml` writes an HDR `rgba16f` image and an `rgba8` image in one graphics pass. A compute pass reads both and combines them into `final`. The CTest render smoke test checks the combined pixel values and validation output.
+
+`experiments/render_2d_smoke/scene.vsb.toml` generates a field in compute and samples it in the 2D pass. The CTest render smoke test checks its alternating field over four consecutive frames, SDF edge coverage, layer overlap, alpha, and both `LOAD` and `CLEAR`. It confirms that the loader inserted `VK_LAYER_KHRONOS_validation`.
 
 ## Local MCP
 
@@ -211,17 +276,52 @@ After `tools/list`, call `tools/call` with `params: {"name":"…","arguments":{�
 | `set_camera` | `{"pos":[0,2,5],"target":[0,0,0],"fov":55,"mode":"orbit"}` → updated camera. All fields are optional. |
 | `step_and_capture` | `{"frames":3,"out":"build/m4_mcp.png","reset_sim":false}` → frame counter, PNG, GPU timings, and diagnostics. `frames` defaults to 1 and `out` is optional. |
 | `get_gpu_timings` | `{}` → `last` and `avg_30` with total and per-pass timings in ms, plus `samples` in the measurement window. |
+| `get_render_graph` | `{}` → active generation, initial frame pass order, resources and barrier counts. Use `verbose: true` for individual barriers. |
 | `scene_command` | `{"ops":[{"op":"create","parent":"object","mesh":"cube"}]}` → `created`, `dirty`, `undo_depth`, and `redo_depth`. |
+| `start_render_job` | `{"frames":120,"out":"build/job.png","reset_sim":true}` → `job_id`, `state`, `completed_frames`, and `total_frames`. |
+| `get_job` | `{"job_id":"1"}` → progress and optional final `result` or `error`. |
+| `cancel_job` | `{"job_id":"1"}` → terminal state and final progress. |
+| `set_session_context` | `{"session_id":"agent-1","model_id":"model-name","task_id":"test-1"}` → `status`. Omit fields to clear their values for this connection. |
+| `get_session_metrics` | `{}` → engine session ID, JSONL path, export status, and aggregate MCP, model, GPU, and host metrics. |
 
-`get_state.scene` includes `path`, `dirty`, history depth, and `entities`. Each entity contains `id`, `name`, `parent`, `pos`, `rot`, `scale`, `world_pos`, and `mesh`.
+`get_state.scene` includes `path`, `dirty`, history depth, and `entities`. Each entity contains `id`, `name`, `parent`, `pos`, `rot`, `scale`, `world_pos`, and `mesh`. Entities with a 2D component also include `sprite2d`.
 
 `scene_command.ops` applies a batch atomically and records one history entry. `create` accepts the TOML entity fields and generates an ID if omitted. `delete` removes the subtree. `reparent` accepts `parent: ""` to make an entity a root and `keep_world: true` when the world matrix can be expressed as local TRS. `set_transform` edits `pos`, `rot`, or `scale`, and `set_metadata` edits `name`. `set_mesh` accepts `mesh`, `color`, and `visible`. `mesh: null` removes the component. `set_light` accepts `light` as an object with partial fields or `null` to remove the component. Send `undo`, `redo`, or `save` as the only operation in a batch. `save` accepts an optional `path` relative to the project or working directory.
 
-Headless mode advances only when loading or calling `step_and_capture`. `reset_sim: true` resets the simulation before stepping the requested frames. In windowed mode, interactive frames advance the counter while the simulation is playing. While paused, **Step +1** advances one frame. ECS scenes also redraw when entities are edited or the camera moves. Captures read `DrawImage` without the ImGui overlay.
+Headless mode advances when loading an experiment or running a render job. `reset_sim: true` resets the simulation before stepping the requested frames. In windowed mode, interactive frames advance the counter while the simulation is playing. While paused, **Step +1** advances one frame. ECS scenes also redraw when entities are edited or the camera moves. Captures read `DrawImage` without the ImGui overlay.
 
 GPU timings measure pass execution. Skipped `once` passes contribute zero in those frames to the moving average. If the queue lacks timestamp support, timings are zero. The CLI report preserves the average per execution of each pass.
 
 `get_state.textures` returns `name`, `size`, `format`, and `mipmaps` (the actual number of levels). `get_state.buffers` returns `name`, `count`, `stride`, and `source` for file-backed SSBOs. Asset errors appear under `shader_errors` with the manifest line.
+
+### Jobs and cancellation
+
+Jobs advance one experiment frame per engine tick. States are `queued`, `running`, `completed`, `cancelled`, and `failed`. The queue accepts up to 32 pending or running jobs and retains the most recent 128 terminal results. A queued job belongs to the experiment generation present at submission. Reload, replacement, resize, or an interactive edit during execution may fail the job rather than mix frames from different inputs. The editor continues to handle input and present the last rendered image during a batch.
+
+Use `sweep: [{"pass":"sdf_march","values":{"speed":0.5},"frames":12}]` in place of `frames` to apply ordered parameter steps. A sweep accepts up to 128 steps. Parameters are checked before rendering the first step. While a job owns the experiment, competing MCP mutations return `code: "job_busy"` and the owning `job_id`. Read requests, cancellation, and queueing new jobs remain available.
+
+Cancellation takes effect after the current frame finishes and its Vulkan fence signals. Completed simulation frames and applied parameter steps remain in the experiment. A cancelled job produces no new final PNG. A cancellation received after completion returns the existing terminal state. Asynchronous jobs persist across client disconnects while the listener runs. `step_and_capture` uses the same queue and sends the original final response. On stdio, use `start_render_job` if the same connection needs to issue progress or cancellation requests during the batch.
+
+### Compact diagnostics and incremental state
+
+`get_render_graph` describes the initial frame, including resource reset and all declared passes. The counts exclude optional presentation and capture. `offset` pages the ordered pass and resource lists with `limit` (default 8, maximum 32). Resources are arrays of name, kind, lifetime, and optional `"ping_pong"`. Pass entries list the resource and use type for each access, with `use_count` when the preview is shortened. With `verbose: true`, `barrier_details` uses `barrier_offset` and the same limit, and reports source and destination stages/accesses, image layouts, and physical side. Use the applicable `next_passes`, `next_resources`, or `next_barrier_details` cursor to continue. The reply bounds label length and size. A failed reload leaves the active generation and summary available.
+
+Tool arguments accept `verbose: true` for retained diagnostic detail. Compact shader entries contain `file`, `line`, and a short `message`, with `code` and `pass` when known, and `fallback_active` when reporting a failed replacement. The compatibility `validation_errors` list contains a short message or VUID. `validation_diagnostics` provides structured `code` and `message` entries. Compact output shows up to eight entries per category and up to 240 UTF-8 bytes per essential message. Output that omits text or entries marks `truncated` and reports the omitted entry count when applicable. Verbose output uses up to 32 entries of up to 4096 UTF-8 bytes per message. A response above 1 MiB returns a small JSON-RPC error, so the connection can continue.
+
+`get_state` accepts `sections` with `params`, `scene`, `camera`, `assets`, or `project`, plus optional `passes` and `entities` filters. For incremental reads, send `revision: true` for a baseline, then pass its returned `revision` as `since_revision` with the same filters. `diff.params` maps pass and parameter names to changed values. `diff.scene.upsert` contains new or updated entities and `diff.scene.removed` contains deleted IDs. Revisions are connection-local. The server retains up to eight snapshots of up to 512 KiB. For `resync_required`, request a fresh baseline, narrowing the selection if needed. Use `set_params.values` or `scene_command.ops` to send partial changes.
+
+### Local session telemetry
+
+Set `--telemetry-dir DIR` on the process running the engine. The server writes a separate JSONL file per engine session and flushes one complete object per line. Each object has `schema_version`, `event`, `ts_utc`, and `engine_session_id`. Client events add `client_id` and `request_id`; job events also include `job_id`. `model` holds optional `session_id`, `model_id`, and `task_id` copied from the originating connection. `get_session_metrics` returns `enabled: false` if export was not configured. When configured, it reports `jsonl_path`, `write_error`, and `dropped_events` alongside the aggregate fields.
+
+| Event | Measurements |
+|---|---|
+| `mcp_call` | Tool name, input/output bytes excluding the line delimiter, estimated input/output tokens using `ceil(bytes / 4)`, duration through reply serialization, status, and compile retries. An accepted job and its terminal batch are distinct events. |
+| `model_iteration` | Attempt number and iterations to the first clean render of the current sequence. A compile rejection counts as an attempt. Several patches before a frame count as one render attempt. |
+| `render_batch` | Completed and requested frames, terminal state, latest pass timings, and nearest-rank p50/p95 for GPU and host frame time. Statistics retain the first 8192 samples and mark larger sampled batches. `vram` contains device-local heap capacity and, when supported, usage and budget. |
+| `shader_compile`, `scene_load`, `resource_load`, `candidate_build` | Elapsed duration and status per phase. Process samples include `rss_bytes`, `cpu_ms`, and `cpu_percent` when the platform provides them. CPU percentage uses 100% per logical core. |
+
+The four aggregate blocks are present for a CLI render as well. A standalone render records zero MCP calls. Missing GPU timestamp or budget data uses `null` for unavailable measurements and a false availability flag for the budget. The writer keeps a bounded event queue and reports dropped events if it cannot keep up.
 
 ### Persistent window
 
@@ -229,6 +329,6 @@ GPU timings measure pass execution. Skipped `once` passes contribute zero in tho
 ./build/debug/virtualSandbox.exe --listen 127.0.0.1:7777
 ```
 
-Connect the stdio client with `--mcp-attach 127.0.0.1:7777`. Both options use this address by default and accept `localhost` as an alias. Add `--headless` to the listener to serve without a window. Each client can use the same eight tools. The scene, parameters, and camera are shared across sessions.
+Connect the stdio client with `--mcp-attach 127.0.0.1:7777`. Both options use this address by default and accept `localhost` as an alias. Add `--headless` to the listener to serve without a window. The scene, parameters, camera, and render job queue are shared across connections. Model context and state revisions are local to each connection.
 
 Closing a bridge's stdin leaves the listener active. Close the window or press Ctrl+C or Ctrl+Break to stop it. If the bridge starts with `--fallback-headless` and the port is closed, it opens a headless stdio session and writes a notice to stderr.

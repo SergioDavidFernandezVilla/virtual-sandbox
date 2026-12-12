@@ -59,10 +59,10 @@ void fillProject(const fs::path& root, std::string_view name, ProjectTemplate ty
 }
 
 Project ProjectManager::open(const fs::path& root) {
-    const auto base = fs::weakly_canonical(fs::absolute(root));
-    const auto config = base / manifestName;
+    const auto config = root / manifestName;
     if (!fs::is_regular_file(config))
         throw std::runtime_error("Project folder must contain project.vsb.toml.");
+    const auto base = fs::canonical(root);
     const auto table = toml::parse_file(pathText(config));
     const auto name = table["project"]["name"].value_or(std::string{});
     const auto version = table["project"]["engine_version"].value_or(std::string{});
@@ -82,7 +82,9 @@ Project ProjectManager::create(const fs::path& root, std::string_view name, Proj
         throw std::runtime_error("Enter a project name.");
     if (root.empty())
         throw std::runtime_error("Choose a project folder.");
-    const auto target = fs::weakly_canonical(fs::absolute(root));
+    auto target = fs::absolute(root);
+    if (!fs::exists(target))
+        target = target.lexically_normal();
     if (fs::exists(target) && (!fs::is_directory(target) || !fs::is_empty(target)))
         throw std::runtime_error("Choose a new or empty project folder.");
     const bool created = fs::create_directories(target);

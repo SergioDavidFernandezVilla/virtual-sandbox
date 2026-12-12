@@ -3,6 +3,7 @@
 #include "control/TcpBridge.hpp"
 #include "core/PathText.hpp"
 #include "core/Report.hpp"
+#include "core/Telemetry.hpp"
 #include "editor/EditorApp.hpp"
 #include "rhi/EngineControl.hpp"
 #include "rhi/FrameRenderer.hpp"
@@ -52,6 +53,7 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
     if (options_.headless && !options_.experiment.empty()) {
         report_.declarative = true;
         try {
+            const TelemetrySpan load(report_.telemetry, "scene_load");
             manifest = readSandboxManifest(options_.experiment, scene);
         } catch (const ExperimentError& error) {
             report_.shaderErrors.push_back(error.detail);
@@ -89,11 +91,23 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
     EngineControl handler(gpu, sandbox, renderer, report_, control, project_, protectUnsaved ? &*editor : nullptr);
     // Wait before any resources are destroyed, including an exceptional exit.
     DeletionQueue drain;
+    drain.push([&handler] { handler.stopJobs(); });
     drain.push([&gpu] { vkDeviceWaitIdle(gpu.device); });
 
-    if (control && !window) {
-        while (auto command = control->take(true))
+    const auto processCommands = [&](bool wait) {
+        for (int i = 0; i < 8; ++i) {
+            auto command = control->take(wait && i == 0);
+            if (!command)
+                break;
             handler.process(*command);
+        }
+    };
+
+    if (control && !window) {
+        while (!control->stopped()) {
+            processCommands(!handler.hasJobs());
+            handler.tickJob();
+        }
         return;
     }
 
@@ -102,10 +116,25 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
     auto previous = Clock::now();
     bool displayed = false;
     std::filesystem::path capture;
+    std::vector<double> cliHostMs, cliGpuMs;
+    GpuFrameTime cliGpu;
+    std::vector<double> viewportHostMs, viewportGpuMs;
+    GpuFrameTime viewportGpu;
+    std::string viewportExperiment;
+    std::uint64_t viewportGeneration = 0;
+    const auto flushViewportMetrics = [&] {
+        if (viewportHostMs.empty())
+            return;
+        const auto frames = static_cast<std::uint32_t>(viewportHostMs.size());
+        report_.telemetry->renderBatch({}, {}, viewportExperiment, frames, frames, "completed", viewportGpu,
+                                       viewportHostMs, viewportGpuMs, gpu.memoryBudget());
+        viewportHostMs.clear();
+        viewportGpuMs.clear();
+    };
+    auto nextMetrics = Clock::now();
     while (control || options_.frames == 0 || report_.frames < options_.frames) {
         if (control) {
-            if (auto command = control->take(false))
-                handler.process(*command);
+            processCommands(false);
             if (control->stopped()) {
                 if (!window || !listener)
                     break;
@@ -113,6 +142,7 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
                 if (status.error.empty())
                     break;
                 report_.logs.push(LogLevel::error, "MCP " + status.endpoint + ": " + status.error);
+                handler.stopJobs();
                 control = nullptr;
             }
         }
@@ -128,6 +158,18 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
             }
             if (closing)
                 editor->requestClose();
+            auto& status = editor->viewport().status;
+            if (!status.cancel.empty())
+                handler.cancelJob(std::exchange(status.cancel, {}));
+            status.job = handler.currentJob();
+            if (control)
+                status.mcp = control->telemetry()->totals();
+            if (Clock::now() >= nextMetrics) {
+                status.memory = gpu.memoryBudget();
+                status.rss = sampleProcess().rssBytes;
+                nextMetrics = Clock::now() + std::chrono::milliseconds(500);
+            }
+            editor->viewport().jobBusy = handler.hasJobs();
             editor->update(sandbox);
             if (editor->exiting())
                 break;
@@ -139,6 +181,7 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
                 capture.clear();
             const auto swapExtent = windowExtent(window);
             if (!swapExtent.width || !swapExtent.height) {
+                handler.tickJob();
                 editor->suspendViewport(sandbox);
                 rebuild = true;
                 SDL_Delay(16);
@@ -152,6 +195,7 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
                 chain = std::make_unique<Swapchain>(gpu, swapExtent);
                 rebuild = !chain->ready();
                 if (rebuild) {
+                    handler.tickJob();
                     SDL_Delay(16);
                     continue;
                 }
@@ -159,6 +203,7 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
             }
         }
 
+        const bool steppedJob = handler.tickJob();
         constexpr float fixedDelta = 1.0f / 60.0f;
         const auto start = Clock::now();
         const auto delta = window && displayed ? std::chrono::duration<float>(start - previous).count() : fixedDelta;
@@ -174,8 +219,22 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
                 }
             }
             PresentFrame present{*chain, *overlay, *editor, rebuild};
-            if (!renderer.draw(sandbox, nullptr, delta, screenshot.get(), &present))
+            const auto validationBefore = report_.validationCount();
+            if (!renderer.draw(sandbox, nullptr, delta, screenshot.get(), &present, steppedJob))
                 continue;
+            if (report_.telemetry && renderer.renderedExperiment()) {
+                handler.previewFrame(validationBefore);
+                if (viewportGeneration != sandbox.generation()) {
+                    flushViewportMetrics();
+                    viewportGeneration = sandbox.generation();
+                    viewportExperiment = report_.experiment;
+                }
+                viewportHostMs.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+                auto& profiler = sandbox.experiment().profiler;
+                viewportGpu = profiler.last();
+                if (profiler.timestampsAvailable()) viewportGpuMs.push_back(viewportGpu.total);
+                if (viewportHostMs.size() >= 120) flushViewportMetrics();
+            }
             if (screenshot) {
                 try {
                     screenshot->save(capture);
@@ -187,7 +246,8 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
                 capture.clear();
             }
             auto& viewport = editor->viewport();
-            if (const auto size = std::exchange(viewport.resize, {}); size && windowExtent(window).width) {
+            if (const auto size = viewport.resize; size && !sandbox.playback().active() && windowExtent(window).width) {
+                viewport.resize.reset();
                 VkPhysicalDeviceProperties properties{};
                 vkGetPhysicalDeviceProperties(gpu.physical, &properties);
                 const auto limit = properties.limits.maxImageDimension2D;
@@ -195,6 +255,14 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
             }
         } else {
             renderer.draw(sandbox, clearImage.get(), delta, save ? readback.get() : nullptr);
+            if (!control && report_.telemetry && cliHostMs.size() < Telemetry::maxFrameSamples) {
+                cliHostMs.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+                if (sandbox.active()) {
+                    auto& experiment = sandbox.experiment();
+                    cliGpu = experiment.profiler.last();
+                    if (experiment.profiler.timestampsAvailable()) cliGpuMs.push_back(cliGpu.total);
+                }
+            }
         }
         previous = start;
         displayed = true;
@@ -205,5 +273,11 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
     }
     if (editor)
         editor->save();
+    flushViewportMetrics();
+    if (report_.telemetry && options_.headless && !cliHostMs.empty()) {
+        report_.telemetry->modelFrame({}, report_.experiment, report_.ok());
+        report_.telemetry->renderBatch({}, {}, report_.experiment, static_cast<std::uint32_t>(report_.frames),
+            options_.frames, report_.ok() ? "completed" : "failed", cliGpu, cliHostMs, cliGpuMs, gpu.memoryBudget());
+    }
 }
 }

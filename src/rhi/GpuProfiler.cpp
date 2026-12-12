@@ -59,7 +59,7 @@ void GpuProfiler::endPass(std::size_t frameSlot, VkCommandBuffer commands) {
 
 void GpuProfiler::collect(std::size_t frameSlot, Report& report) {
     const auto& slot = slots_[frameSlot];
-    Sample sample{0, std::vector<double>(names_.size())};
+    TimingSample sample{0, std::vector<double>(names_.size()), std::vector<bool>(names_.size())};
     if (slot.pool && !slot.passes.empty()) {
         std::vector<std::uint64_t> ticks(slot.passes.size() * 2);
         VK_CHECK(vkGetQueryPoolResults(gpu_.device, slot.pool, 0, static_cast<std::uint32_t>(ticks.size()),
@@ -73,40 +73,14 @@ void GpuProfiler::collect(std::size_t frameSlot, Report& report) {
     }
 
     for (const auto index : slot.passes) {
+        sample.executed[index] = true;
         auto& timing = report.passes[index];
         timing.totalMs += sample.passes[index];
         ++timing.samples;
     }
-    history_.push_back(std::move(sample));
-    if (history_.size() > 30)
-        history_.pop_front();
+    history_.push(std::move(sample));
 }
 
-GpuFrameTime GpuProfiler::named(const Sample& sample) const {
-    GpuFrameTime result;
-    result.total = sample.total;
-    for (std::size_t i = 0; i < names_.size(); ++i)
-        result.passes.push_back({names_[i], sample.passes.empty() ? 0 : sample.passes[i]});
-    return result;
-}
-
-GpuFrameTime GpuProfiler::last() const {
-    return history_.empty() ? named({}) : named(history_.back());
-}
-
-GpuTimingSnapshot GpuProfiler::snapshot() const {
-    Sample average{0, std::vector<double>(names_.size())};
-    for (const auto& frame : history_) {
-        average.total += frame.total;
-        for (std::size_t i = 0; i < names_.size(); ++i)
-            average.passes[i] += frame.passes[i];
-    }
-    if (!history_.empty()) {
-        const auto count = static_cast<double>(history_.size());
-        average.total /= count;
-        for (auto& pass : average.passes)
-            pass /= count;
-    }
-    return {last(), named(average), history_.size()};
-}
+GpuFrameTime GpuProfiler::last() const { return history_.last(names_); }
+GpuTimingSnapshot GpuProfiler::snapshot() const { return history_.snapshot(names_); }
 }

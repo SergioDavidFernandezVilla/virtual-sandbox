@@ -1,4 +1,5 @@
 #pragma once
+#include <unordered_set>
 #include "editor/SceneEditor.hpp"
 
 namespace vsb {
@@ -11,7 +12,8 @@ private:
     void acceptDrop(std::string parent);
     std::optional<SceneOp> pending_;
     std::string duplicate_;
-    std::string rename_;
+    std::string filter_, rename_;
+    std::unordered_set<std::string> matches_;
     std::string name_;
     bool focusRename_ = false;
 };

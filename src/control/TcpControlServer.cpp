@@ -42,8 +42,10 @@ struct ShutdownSignals {
 };
 
 struct Client {
-    explicit Client(LocalSocket connection) : socket(std::move(connection)) {}
+    Client(LocalSocket connection, ControlQueue& queue)
+        : socket(std::move(connection)), handler(std::make_unique<McpHandler>(queue)) {}
     LocalSocket socket;
+    std::unique_ptr<McpHandler> handler;
     std::string input;
     std::string output;
     std::size_t written = 0;
@@ -100,7 +102,7 @@ struct TcpControlServer::Impl {
     std::atomic<std::size_t> count{0};
     std::jthread worker;
 
-    void dispatch(Client& client, McpHandler& handler) {
+    void dispatch(Client& client) {
         if (client.idle()) {
             const auto end = client.input.find('\n');
             if (end != std::string::npos) {
@@ -108,7 +110,7 @@ struct TcpControlServer::Impl {
                     client.dead = true;
                     return;
                 }
-                client.reply.emplace(handler.handle_line(std::string_view(client.input).substr(0, end)));
+                client.reply.emplace(client.handler->handle_line(std::string_view(client.input).substr(0, end)));
                 client.input.erase(0, end + 1);
                 if (!client.reply->tool.empty()) {
                     const std::scoped_lock lock(statusMutex);
@@ -130,7 +132,6 @@ struct TcpControlServer::Impl {
 
     void run(std::stop_token stop) noexcept {
         try {
-            McpHandler handler(queue);
             std::vector<Client> clients;
             std::vector<SocketWatch> watches;
             while (!stop.stop_requested() && !queue.stopped()) {
@@ -143,7 +144,7 @@ struct TcpControlServer::Impl {
                 watches.clear();
                 watches.push_back({&listener, true, false});
                 for (auto& client : clients) {
-                    dispatch(client, handler);
+                    dispatch(client);
                     immediate |= client.dead || (client.idle() && client.bufferedLine());
                     watches.push_back({&client.socket, !client.dead && !client.eof && client.idle(),
                                        !client.dead && !client.output.empty()});
@@ -172,7 +173,7 @@ struct TcpControlServer::Impl {
                         if (!socket)
                             break;
                         if (clients.size() < maxClients)
-                            clients.emplace_back(std::move(socket));
+                            clients.emplace_back(std::move(socket), queue);
                     }
                 }
                 count.store(clients.size(), std::memory_order_relaxed);

@@ -24,7 +24,7 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
         skills/ — 0 files — Repository skills.
           vsb-architecture/ — 1 other — Engine architecture map.
       cmake/ — 2 cpp/hpp, 2 other — Pinned dependencies, embedded templates, and integration units.
-      docs/ — 2 other — Architecture and benchmarks.
+      docs/ — 3 other — Architecture and benchmarks.
       experiments/ — 1 other — Manifests, shaders, and declarative resources.
         ecs_scene/ — 2 shaders, 3 other — Hierarchical ECS scene, lighting, and graphics pipeline.
         gltf_viewer/ — 2 shaders, 2 other — Scene and shaders for the glTF viewer.
@@ -32,15 +32,17 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
         hdri_data/ — 2 shaders, 2 other — HDR texture and binary buffer example.
           assets/ — 3 other — HDR experiment textures and data.
         hello_sdf/ — 2 shaders, 1 other — Minimal SDF ray marching example.
+        mrt_smoke/ — 3 shaders, 1 other — TODO: describe this module
+        render_2d_smoke/ — 1 shaders, 1 other — Compute heatmap and blended instanced SDF regression scene.
         sdf_showcase/ — 3 shaders, 1 other — SDF scene with finishing effects and post-processing.
       scripts/ — 2 other — Repository automation.
       src/ — 1 cpp/hpp — Entry point and C++20 engine modules.
-        control/ — 17 cpp/hpp — MCP protocol, local transports, and command queue.
-        core/ — 13 cpp/hpp — CLI, reverse-Z camera, reports, and shared utilities.
-        editor/ — 30 cpp/hpp — Project Hub, Workspace, project and file operations.
-        rhi/ — 18 cpp/hpp — Vulkan resources, synchronization, presentation, and readback.
-        sandbox/ — 36 cpp/hpp, 1 other — Manifests, passes, reflection, simulation, and asset loading.
-        scene/ — 10 cpp/hpp — ECS, hierarchy, TOML serialization, picking, and command history.
-      tests/ — 2 cpp/hpp, 4 other — Editor, scene, and MCP transport tests.
+        control/ — 22 cpp/hpp — MCP protocol, local transports, and command queue.
+        core/ — 21 cpp/hpp — CLI, reverse-Z camera, reports, and shared utilities.
+        editor/ — 48 cpp/hpp — Project Hub, docking, Inspector widgets, unified Assets and project operations.
+        rhi/ — 26 cpp/hpp, 5 shaders — Vulkan resources, frame synchronization, ImGui thumbnails, presentation and readback.
+        sandbox/ — 48 cpp/hpp, 2 shaders, 1 other — Manifests, passes, reflection, simulation, and asset loading.
+        scene/ — 15 cpp/hpp — ECS, hierarchy, TOML serialization, picking, and command history.
+      tests/ — 21 cpp/hpp, 10 other — Editor, scene, and MCP transport tests.
 
 <!-- AUTO-ARCH:END -->

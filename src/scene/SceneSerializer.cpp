@@ -1,6 +1,7 @@
 #include "scene/SceneSerializer.hpp"
 #include "core/PathText.hpp"
 #include <toml++/toml.hpp>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <sstream>
@@ -58,6 +59,36 @@ glm::vec<N, float> vector(const toml::table& values, std::string_view name, glm:
     return fallback;
 }
 
+Sprite2DComponent readSprite(const toml::node& node) {
+    const auto& fields = table(node);
+    const auto kind = field(fields, "kind", std::string{"quad"});
+    const auto shape = std::ranges::find(shapeNames2D, kind);
+    if (shape == std::end(shapeNames2D))
+        invalid(node, "Unknown sprite2d kind '" + kind + "'");
+    Sprite2DComponent sprite;
+    sprite.kind = static_cast<Shape2D>(shape - std::begin(shapeNames2D));
+    sprite.size = vector<2>(fields, "size", sprite.size);
+    sprite.color = vector<4>(fields, "color", sprite.color);
+    sprite.uv = vector<4>(fields, "uv", sprite.uv);
+    sprite.texture = field(fields, "texture", sprite.texture);
+    sprite.textureFile = field(fields, "texture_file", sprite.textureFile);
+    if (!sprite.textureFile.empty() && (!sprite.texture.empty() || pathFromText(sprite.textureFile).has_root_path()))
+        invalid(node, "texture_file must be relative and cannot be combined with texture");
+    sprite.layer = field(fields, "layer", sprite.layer);
+    sprite.zOrder = field(fields, "z_order", sprite.zOrder);
+    sprite.visible = field(fields, "visible", sprite.visible);
+    sprite.radius = field(fields, "radius", sprite.radius);
+    sprite.thickness = field(fields, "thickness", sprite.thickness);
+    sprite.end = vector<2>(fields, "end", sprite.end);
+    if (sprite.size.x <= 0 || sprite.size.y <= 0 || sprite.radius < 0 || sprite.thickness <= 0 ||
+        sprite.color.a < 0 || sprite.color.a > 1 || (sprite.kind == Shape2D::line && sprite.end == glm::vec2{0}))
+        invalid(node, "Invalid sprite2d size, radius, thickness, line endpoint or alpha");
+    if ((sprite.kind == Shape2D::heatmap && sprite.binding().empty()) ||
+        (!sprite.binding().empty() && sprite.kind != Shape2D::heatmap && sprite.kind != Shape2D::quad))
+        invalid(node, "heatmap requires a texture, quad accepts one, and SDF shapes are untextured");
+    return sprite;
+}
+
 SceneEntity readEntity(const toml::node& node) {
     const auto& fields = table(node);
     SceneEntity entity;
@@ -81,6 +112,8 @@ SceneEntity readEntity(const toml::node& node) {
             vector<3>(properties, "color", glm::vec3{1}), field(properties, "intensity", 1.0f),
             field(properties, "range", 10.0f)};
     }
+    if (const auto* sprite = fields.get("sprite2d"))
+        entity.sprite2D = readSprite(*sprite);
     return entity;
 }
 
@@ -127,9 +160,19 @@ void loadEntities(Scene& scene, const toml::array& entries) {
 }
 }
 
-bool isScenePath(const fs::path& path) { return pathText(path.filename()).ends_with(".vsb.toml"); }
+static std::string lowerSuffix(std::string text) {
+    for (auto& ch : text)
+        if (ch >= 'A' && ch <= 'Z')
+            ch = static_cast<char>(ch + ('a' - 'A'));
+    return text;
+}
 
-bool isMeshPath(std::string_view text) { return text.ends_with(".gltf") || text.ends_with(".glb"); }
+bool isScenePath(const fs::path& path) { return lowerSuffix(pathText(path.filename())).ends_with(".vsb.toml"); }
+
+bool isMeshPath(std::string_view text) {
+    const auto value = lowerSuffix(std::string(text));
+    return value.ends_with(".gltf") || value.ends_with(".glb");
+}
 
 std::unique_ptr<SceneDocument> load_scene(const fs::path& path) {
     try {
@@ -167,6 +210,13 @@ std::unique_ptr<SceneDocument> load_scene(const fs::path& path) {
             config.farPlane = field(camera, "far", config.farPlane);
             try { (void)Camera(config); }
             catch (const std::exception& error) { invalid(*node, error.what()); }
+        }
+        if (const auto* node = settings->get("camera2d")) {
+            const auto& camera = table(*node);
+            result->camera2D.pos = vector<2>(camera, "pos", {0, 0});
+            result->camera2D.zoom = field(camera, "zoom", 1.0f);
+            if (result->camera2D.zoom <= 0)
+                invalid(*node, "camera2d zoom must be positive");
         }
         if (const auto* pipeline = settings->get("pipeline")) {
             const auto relative = pathFromText(field(*settings, "pipeline", std::string{}));

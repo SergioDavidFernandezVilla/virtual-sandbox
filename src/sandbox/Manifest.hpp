@@ -2,6 +2,7 @@
 #include "core/Report.hpp"
 #include "core/Camera.hpp"
 #include "core/ParamValue.hpp"
+#include "sandbox/RenderGraph.hpp"
 #include <array>
 #include <map>
 #include <optional>
@@ -60,11 +61,14 @@ struct PassSpec {
     std::string name;
     std::filesystem::path shader;
     std::optional<GraphicsSpec> graphics;
+    bool render2D = false;
     bool once = false;
     std::variant<std::monostate, std::string, std::array<std::uint32_t, 3>> dispatch;
     std::optional<std::array<std::uint32_t, 3>> workgroup;
     std::vector<std::string> inputs;
     std::vector<std::string> outputs;
+    std::vector<std::string> sampled;
+    std::vector<std::string> after;
     std::map<std::string, ParamValue> params;
     std::uint32_t line = 0;
 };
@@ -79,8 +83,11 @@ struct Manifest {
     std::map<std::string, TextureSpec> textures;
     std::map<std::string, std::filesystem::path> meshes;
     std::vector<PassSpec> passes;
+    rg::Graph graph;
 };
 
+inline std::string depthResource(const PassSpec& pass) { return "@depth:" + pass.name; }
+inline std::string instanceResource(const PassSpec& pass) { return "@instances:" + pass.name; }
 std::string displayPath(const std::filesystem::path& path);
 std::filesystem::path shaderPathFromUtf8(std::string_view text);
 Manifest readManifest(const std::filesystem::path& path, const SceneDocument* scene = nullptr);

@@ -26,6 +26,7 @@ struct CliOptions {
     std::filesystem::path project;
     std::filesystem::path createProject;
     std::filesystem::path configDir;
+    std::filesystem::path telemetryDir;
     std::string projectName;
     std::optional<ProjectTemplate> projectTemplate;
     std::optional<std::array<float, 6>> camera;

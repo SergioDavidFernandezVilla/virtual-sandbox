@@ -111,7 +111,7 @@ void ExperimentPass::descriptors(VkDescriptorPool pool, const Manifest& manifest
     initializeParams(spec, manifest, layout, params_.data);
 }
 
-void ExperimentPass::updateDescriptors(VkCommandBuffer commands) {
+void ExperimentPass::updateDescriptors() {
     const auto writeAt = [this](std::uint32_t binding, VkDescriptorType type) {
         VkWriteDescriptorSet write{};
         write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -137,26 +137,27 @@ void ExperimentPass::updateDescriptors(VkCommandBuffer commands) {
     };
 
     for (const auto& use : uses_) {
-        if (use.texture) {
-            const auto type = use.descriptor;
-            const bool sampler = type != VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-            images.push_back({sampler ? use.texture->sampler->handle : VK_NULL_HANDLE,
-                type == VK_DESCRIPTOR_TYPE_SAMPLER ? VK_NULL_HANDLE : use.texture->view,
-                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
-            auto write = writeAt(use.binding, type);
-            write.pImageInfo = &images.back();
-            writes.push_back(write);
-        } else if (use.image) {
-            const auto index = use.image->current ^ static_cast<std::uint32_t>(use.alternate);
-            auto& image = use.image->images[index];
-            imageBarrier(commands, image, VK_IMAGE_LAYOUT_GENERAL, use.use);
-            images.push_back({VK_NULL_HANDLE, image.view, VK_IMAGE_LAYOUT_GENERAL});
-            auto write = writeAt(use.binding, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
-            write.pImageInfo = &images.back();
-            writes.push_back(write);
-        } else {
-            bufferBarrier(commands, *use.buffer, use.use);
+        if (use.buffer) {
             bufferWrite(use.binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, use.buffer->handle, use.buffer->bytes);
+        } else {
+            VkDescriptorImageInfo image{};
+            if (use.descriptor == VK_DESCRIPTOR_TYPE_SAMPLER || use.descriptor == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                image.sampler = use.sampler;
+            if (use.descriptor != VK_DESCRIPTOR_TYPE_SAMPLER) {
+                if (use.image) {
+                    const auto index = use.image->current ^ static_cast<std::uint32_t>(use.alternate);
+                    const auto& target = use.image->images[index];
+                    image.imageView = target.view;
+                    image.imageLayout = target.layout;
+                } else {
+                    image.imageView = use.texture->view;
+                    image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                }
+            }
+            images.push_back(image);
+            auto write = writeAt(use.binding, use.descriptor);
+            write.pImageInfo = &images.back();
+            writes.push_back(write);
         }
     }
     if (layout.paramBinding)

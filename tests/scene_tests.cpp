@@ -92,6 +92,19 @@ int main() {
         bus.cancelPreview(PreviewSource::inspector);
         require(scene.entity("leaf").mesh == mesh && bus.undoDepth() == beforeLightDrag + 1, "Cancel mesh gesture");
 
+        document.camera2D = {{13, -8}, 1.5f};
+        auto withSprite = scene.entity("leaf");
+        withSprite.sprite2D.emplace().kind = Shape2D::ring;
+        withSprite.sprite2D->size = {32, 32};
+        withSprite.sprite2D->thickness = 6;
+        withSprite.sprite2D->layer = -2;
+        withSprite.sprite2D->zOrder = 3;
+        scene.replace(withSprite);
+        bus.execute(DeleteEntity{"leaf"});
+        require(bus.undo() && scene.entity("leaf") == withSprite, "Undo preserves sprite2d");
+        require(bus.redo() && !scene.contains("leaf") && bus.undo() && scene.entity("leaf") == withSprite,
+                "Redo preserves sprite2d snapshot");
+
         const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
         const auto path = std::filesystem::absolute("test-" + std::to_string(stamp) + ".vsb.toml");
         save_scene(document, path);
@@ -100,6 +113,7 @@ int main() {
         require(bus.dirty_since_save() && bus.undo() && !bus.dirty_since_save(), "Undo returns to saved revision");
         const auto loaded = load_scene(path);
         require(loaded->resolution == document.resolution && loaded->pipeline == document.pipeline &&
+            loaded->camera2D == document.camera2D &&
             loaded->scene.orderedIds() == scene.orderedIds(), "Scene settings and hierarchy round-trip");
         for (const auto& id : scene.orderedIds())
             require(loaded->scene.entity(id) == scene.entity(id), "Components round-trip");

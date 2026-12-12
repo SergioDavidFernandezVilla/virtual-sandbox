@@ -22,8 +22,9 @@ FrameRenderer::FrameRenderer(const VulkanContext& gpu, Report& report, bool wind
 }
 
 bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float delta,
-    Readback* readback, PresentFrame* present) {
+    Readback* readback, PresentFrame* present, bool cached, bool fixed) {
     using Clock = std::chrono::steady_clock;
+    renderedExperiment_ = false;
     const auto start = Clock::now();
     const auto slot = static_cast<std::size_t>(report_.frames % frames_.size());
     auto& frame = *frames_[slot];
@@ -48,21 +49,24 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
     auto* experiment = sandbox.active() ? &sandbox.experiment() : nullptr;
     ViewportState* viewport = nullptr;
     if (present) {
+        present->overlay.thumbnails->begin(slot);
         present->overlay.begin();
         const auto status = listener_ ? std::optional(listener_->status()) : std::nullopt;
-        const auto texture = experiment ? present->overlay.viewportTexture(experiment->draw.view()) : 0;
-        present->editor.draw(sandbox, status ? &*status : listenerStartupError_, mcp_, texture, delta);
+        const auto texture = experiment ?
+            present->overlay.viewportTexture(slot, experiment->draw.view()) : 0;
+        present->editor.draw(sandbox, status ? &*status : listenerStartupError_, mcp_, texture, *present->overlay.thumbnails, delta);
         viewport = &present->editor.viewport();
     }
 
     const auto commands = frame.begin();
-    const bool advance = !viewport || viewport->playing || viewport->step;
-    const bool renderExperiment = experiment && (advance || experiment->needsFrame());
+    auto& playback = sandbox.playback();
+    const bool advance = !viewport || playback.advance();
+    const bool renderExperiment = experiment && !cached && (advance || experiment->needsFrame());
     if (renderExperiment) {
-        experiment->record(slot, commands, viewport && viewport->step ? 1.0f / 60.0f : delta,
-                           report_.headless, advance);
+        experiment->record(slot, commands, viewport && playback.stepping() ? 1.0f / 60.0f : delta,
+                           fixed || report_.headless, advance);
         if (viewport)
-            viewport->step = false;
+            playback.recorded();
     } else if (clearImage) {
         clearImage->clear(commands, report_.frames);
     }
@@ -74,8 +78,12 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
     }
 
     if (present) {
-        if (viewport->renderedImage)
-            experiment->prepareSample(commands);
+        present->overlay.thumbnails->upload(commands);
+        if (viewport->renderedImage) {
+            const auto& image = experiment->prepareSample(commands, viewport->target.name);
+            present->overlay.bindViewport(slot, image, image.image == experiment->draw.image,
+                                          experiment->premultipliedOutput());
+        }
         const auto destination = present->chain.images[index];
         transition(commands, destination, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         present->overlay.render(commands, present->chain.views[index], present->chain.extent);
@@ -96,6 +104,7 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
         frame.wait();
     if (renderExperiment)
         experiment->profiler.collect(slot, report_);
+    renderedExperiment_ = renderExperiment;
     ++report_.frames;
     report_.totalFrameMs += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
     return true;
