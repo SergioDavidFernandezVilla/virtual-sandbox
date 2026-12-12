@@ -62,7 +62,7 @@ Gesture scalar(Bytes& bytes,Draw draw) {
     return result;
 }
 
-Gesture parameter(const ParamMember& member,Bytes& bytes) {
+Gesture parameter(const ParamMember& member,Bytes& bytes,bool neural) {
     if (member.kind==ParamKind::vec3) {
         std::array<float,3> value{};
         std::memcpy(value.data(),bytes.data(),sizeof value);
@@ -71,6 +71,14 @@ Gesture parameter(const ParamMember& member,Bytes& bytes) {
         return result;
     }
     editorTheme::Typeface mono(editorTheme::Font::mono);
+    if (neural && member.kind == ParamKind::floating &&
+        (member.name == "learning_rate" || member.name == "spacing")) {
+        const bool rate = member.name == "learning_rate";
+        return scalar<float>(bytes,[&](float& value) {
+            return ImGui::DragFloat("##value",&value,rate ? .0001f : .001f,
+                rate ? 0.f : .02f,rate ? .1f : 1.f,rate ? "%.4f" : "%.3f",ImGuiSliderFlags_AlwaysClamp);
+        });
+    }
     switch (member.kind) {
     case ParamKind::boolean:
         return scalar<std::uint32_t>(bytes,[](auto& v) {
@@ -100,7 +108,7 @@ void parameters(SceneEditor& editor, ExperimentPass& pass) {
         auto after = before;
         ImGui::PushID(member.name.c_str());
         field(member.name.c_str());
-        const auto result = parameter(member,after);
+        const auto result = parameter(member,after,editor.runtime->experiment().neural());
         ImGui::PopID();
         // Resize and reload can replace pass allocations. Resolve the binding on replay.
         session(editor,result,pass.name+" / "+member.name,before,after,

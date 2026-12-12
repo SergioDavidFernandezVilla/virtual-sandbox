@@ -1,6 +1,7 @@
 #pragma once
 #include "control/ControlTypes.hpp"
 #include "core/ProcessMetrics.hpp"
+#include "core/NeuralMetrics.hpp"
 #include "core/TelemetryStats.hpp"
 #include <nlohmann/json.hpp>
 #include <chrono>
@@ -27,7 +28,9 @@ public:
     void modelFrame(const RequestContext& context, std::string_view experiment, bool clean) noexcept;
     void renderBatch(const RequestContext& context, std::string_view job, std::string_view experiment,
                      std::uint32_t completed, std::uint32_t total, std::string_view state, const GpuFrameTime& frame,
-                     const std::vector<double>& host, const std::vector<double>& gpu, MemoryBudget memory) noexcept;
+                     const std::vector<double>& host, const std::vector<double>& gpu, MemoryBudget memory,
+                     std::optional<NeuralMetrics> neural = {}, bool cooperative = false,
+                     std::optional<std::uint32_t> steps = {}) noexcept;
     void phase(std::string_view event, std::string_view name, double ms, bool ok) noexcept;
 
 private:

@@ -97,6 +97,25 @@ spheres = { init_file = "assets/spheres.bin", stride = 32 }
 - Use `buffer.data.length()` in GLSL or `GetDimensions()` in Slang. You can also pass `count` in `Params`. The `Globals` layout stays the same.
 - Reload reuses textures and GPU contents of file-backed SSBOs when their path, settings, size, and modification time match. `reset_sim` restores the initial contents and runs `once` passes again. Windowed mode also watches texture and initialization files.
 
+### Neural SDF training and VSBN v1
+
+Run `virtualSandbox --run experiments/neural_sdf_train/experiment.toml --headless --frames 256 --out trained.png --telemetry-dir telemetry` with the Vulkan SDK's `slangc`. In the editor, select Play to train, Pause to inspect a stable field, Step +1 to update once and Stop to return to the initial weights. The Inspector exposes `optimizer.learning_rate` and `render.spacing`. Choose `View: field` for signed R32F mapped to gray with zero at 0.5, or `final` for isolines. The outer margins continue the boundary value radially beyond the training square.
+
+Use `init_file = "initial.vsbnn", stride = 4` for little-endian VSBN files. All offsets count bytes. The complete file is accessible as a std430 array of 32-bit words, including the header. The loader validates the following layout before staging.
+
+| Offset | Contents |
+|---|---|
+| 0 | Four ASCII bytes `VSBN`, then u32 version 1 |
+| 8 | u32 header bytes (32 + 16 × layer count), u32 dense layer count (1–8) |
+| 16 | u32 raw input width, u32 Fourier bands (0–8) |
+| 24 | u32 exact payload bytes, u32 reserved zero |
+| 32 | One 16-byte record per layer, four u32 values for input width, output width, activation and payload-relative offset |
+| End of header | Contiguous FP32 rows in output order followed by the bias vector for each layer. Pad each row and bias vector with zero bytes to the next multiple of 16. |
+
+Widths must be 1–128 and adjacent layers must agree. Keep raw inputs first, then append sine and cosine per axis for each frequency π·2^k with k starting at zero. The first layer consumes raw width × (1 + 2 × bands). Activation IDs are 0 linear, 1 ReLU, 2 SiLU and 3 sine in radians. Nonfinite values, gaps and trailing bytes are invalid. For generic XY inference call `inferXY` in [neural_mlp.slang](shaders/lib/neural_mlp.slang) from all lanes with a valid output index, uniform model and group size.
+
+The top-level `neural_sdf = true` profile uses the [example buffer sizes and bindings](experiments/neural_sdf_train/experiment.toml), two Fourier bands, a 10→16→16→1 SiLU network with linear output and a full-size R32F field. Mark only training compute passes with `training = true`. They run once per advancing frame, including headless jobs. Evaluation, summary and rendering can refresh in Edit and Paused. Loading via headless MCP evaluates step zero. The 256 fixed training points are centers of a 16×16 grid in [-1,1]². The target is a circle centered at (0.13, −0.09) with radius 0.56.
+
 ## Compute passes
 
 ```toml
@@ -320,6 +339,7 @@ After `tools/list`, call `tools/call` with `params: {"name":"…","arguments":{�
 | `set_params` | `{"pass":"draw_mesh","values":{"roughness":0.75}}` → `applied` and `invalid`. Valid entries are applied even if other entries fail. |
 | `set_camera` | `{"pos":[0,2,5],"target":[0,0,0],"fov":55,"mode":"orbit"}` → updated camera. All fields are optional. |
 | `step_and_capture` | `{"frames":3,"out":"build/m4_mcp.png","reset_sim":false}` → frame counter, PNG, GPU timings, and diagnostics. `frames` defaults to 1 and `out` is optional. |
+| `get_neural_metrics` | `{}` → `step`, post-update `loss`, preceding gradient L2 norm `grad_norm`, field `min` and `max`, `nan_count`, `inf_count` and `nan_inf_count`. Read-only in Edit, Play, Paused and headless. Returns `no_neural_model` outside the profile. |
 | `get_gpu_timings` | `{}` → `last` and `avg_30` with total and per-pass timings in ms, plus `samples` in the measurement window. |
 | `get_render_graph` | `{}` → active generation, initial frame pass order, resources and barrier counts. Use `verbose: true` for individual barriers. |
 | `scene_command` | `{"ops":[{"op":"create","parent":"object","mesh":"cube"}]}` → `created`, `dirty`, `undo_depth`, and `redo_depth`. |
@@ -356,6 +376,8 @@ Tool arguments accept `verbose: true` for retained diagnostic detail. Compact sh
 `get_state` accepts `sections` with `params`, `scene`, `camera`, `assets`, or `project`, plus optional `passes` and `entities` filters. For incremental reads, send `revision: true` for a baseline, then pass its returned `revision` as `since_revision` with the same filters. `diff.params` maps pass and parameter names to changed values. `diff.scene.upsert` contains new or updated entities and `diff.scene.removed` contains deleted IDs. Revisions are connection-local. The server retains up to eight snapshots of up to 512 KiB. For `resync_required`, request a fresh baseline, narrowing the selection if needed. Use `set_params.values` or `scene_command.ops` to send partial changes.
 
 ### Local session telemetry
+
+For neural batches, `render_batch.gpu.neural` adds the compact metrics, `loss_initial` for the initial model, `loss_final`, batch `steps` and the advertised `cooperative_matrix` device flag. The cumulative step is `step`. Per-pass timestamps remain in `gpu.passes_ms`. The flat MCP catalog includes all 15 tools.
 
 Set `--telemetry-dir DIR` on the process running the engine. The server writes a separate JSONL file per engine session and flushes one complete object per line. Each object has `schema_version`, `event`, `ts_utc`, and `engine_session_id`. Client events add `client_id` and `request_id`; job events also include `job_id`. `model` holds optional `session_id`, `model_id`, and `task_id` copied from the originating connection. `get_session_metrics` returns `enabled: false` if export was not configured. When configured, it reports `jsonl_path`, `write_error`, and `dropped_events` alongside the aggregate fields.
 

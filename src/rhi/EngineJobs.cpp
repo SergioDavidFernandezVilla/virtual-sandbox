@@ -118,7 +118,9 @@ void EngineControl::finishedJob(const RenderJobs::Work& work) {
     report_.telemetry->renderBatch(work.context, work.info.id, report_.experiment, work.info.completed,
         work.info.total, work.info.state == JobState::completed ? "completed" :
             work.info.state == JobState::cancelled ? "cancelled" : "failed", gpu,
-        hadFrames ? jobHostMs_ : std::vector<double>{}, hadFrames ? jobGpuMs_ : std::vector<double>{}, gpu_.memoryBudget());
+        hadFrames ? jobHostMs_ : std::vector<double>{}, hadFrames ? jobGpuMs_ : std::vector<double>{}, gpu_.memoryBudget(),
+        hadFrames && runtime_.active() && work.generation == runtime_.generation() ? runtime_.experiment().metrics : std::nullopt,
+        gpu_.cooperativeMatrix);
 }
 
 void EngineControl::observe(const ControlCommand& command, const ControlReply& reply) {

@@ -8,7 +8,7 @@ namespace vsb {
 ExperimentPass::ExperimentPass(const VulkanContext& gpu, VkDescriptorPool pool, const Manifest& manifest,
     const PassSpec& spec, PassShaders shaders, ShaderLayout reflected, GpuResources& resources,
     VkExtent2D scene, const GpuMesh* mesh, const SceneGpu* sceneGpu, SceneDocument* document)
-    : name(spec.name), layout(std::move(reflected)), once(spec.once), gpu_(gpu), extent_(scene),
+    : name(spec.name), layout(std::move(reflected)), once(spec.once), training(spec.training), gpu_(gpu), extent_(scene),
       graphics_(spec.graphics), mesh_(mesh), scene_(sceneGpu) {
     if (spec.render2D) {
         render2D_ = std::make_unique<Render2DPass>(gpu, manifest, spec, shaders, resources, *document);

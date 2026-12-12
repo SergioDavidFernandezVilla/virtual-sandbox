@@ -125,7 +125,7 @@ GpuResources::GpuResources(const VulkanContext& gpu, const Manifest& manifest, c
                     throw std::runtime_error("File size differs from count * stride");
                 if (file.bytes > properties.limits.maxStorageBufferRange)
                     throw std::runtime_error("File exceeds maxStorageBufferRange");
-                if (previous && !force) {
+                if (previous && !force && !manifest.neuralSdf) {
                     const auto cached = previous->buffers.find(name);
                     if (cached != previous->buffers.end() && cached->second.binary &&
                         cached->second.binary->file == file && cached->second.stride == spec.stride)
@@ -137,6 +137,9 @@ GpuResources::GpuResources(const VulkanContext& gpu, const Manifest& manifest, c
                 buffer.source = displayPath(relative.empty() ? spec.initFile : relative);
                 if (!buffer.binary)
                     buffer.binary = std::make_shared<BinaryBuffer>(gpu, std::move(file), spec.stride);
+                if (manifest.neuralSdf && name == "weights" &&
+                    (!buffer.binary->model || !buffer.binary->model->supportsSdfTraining()))
+                    throw std::runtime_error("Expected Fourier XY 10-16-16-1 SiLU VSBN model");
                 buffer.handle = buffer.binary->deviceBuffer;
             } catch (const std::exception& error) {
                 throw ExperimentError({displayPath(manifest.path), spec.line,
@@ -144,6 +147,8 @@ GpuResources::GpuResources(const VulkanContext& gpu, const Manifest& manifest, c
             }
             continue;
         }
+        if (manifest.neuralSdf && name == "weights")
+            throw ExperimentError({displayPath(manifest.path), spec.line, "Expected VSBN init_file"});
         if (buffer.bytes > properties.limits.maxStorageBufferRange)
             throw ExperimentError({displayPath(manifest.path), spec.line, "Buffer exceeds maxStorageBufferRange"});
         VkBufferCreateInfo create{};
@@ -151,6 +156,8 @@ GpuResources::GpuResources(const VulkanContext& gpu, const Manifest& manifest, c
         create.size = buffer.bytes;
         create.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                        VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+        if (manifest.neuralSdf && name == "summary")
+            create.usage |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
         VmaAllocationCreateInfo memory{};
         memory.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
         VmaAllocation allocation = nullptr;

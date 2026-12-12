@@ -33,6 +33,7 @@ private:
     ContentBrowserPanel browser_;
     InspectorPanel inspector_;
     SceneEditor scene_;
+    std::shared_ptr<SceneDocument> neuralEditHistory_;
     ConsolePanel console_;
     std::array<bool, PanelCount> visible_{};
     bool buildLayout_ = false;

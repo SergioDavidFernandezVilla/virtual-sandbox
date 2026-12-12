@@ -68,6 +68,7 @@ struct PassSpec {
     std::optional<GraphicsSpec> graphics;
     bool render2D = false;
     bool once = false;
+    bool training = false;
     std::variant<std::monostate, std::string, std::array<std::uint32_t, 3>> dispatch;
     std::optional<std::array<std::uint32_t, 3>> workgroup;
     std::vector<std::string> inputs;
@@ -94,6 +95,7 @@ struct Manifest {
     std::vector<PassSpec> passes;
     rg::Graph graph;
     bool pbrEnvironment = false;
+    bool neuralSdf = false;
 };
 
 inline std::string depthResource(const PassSpec& pass) { return pass.graphics->depthTarget.empty() ? "@depth:" + pass.name : pass.graphics->depthTarget; }

@@ -70,7 +70,7 @@ def main():
         replies[message["id"]] = message["result"]
     assert set(replies) == set(range(1, next_id))
     tools = replies[catalog]["tools"]
-    assert len(tools) == 14 and {"scene_command", "get_render_graph"} <= {tool["name"] for tool in tools}, tools
+    assert len(tools) == 15 and {"get_neural_metrics", "scene_command", "get_render_graph"} <= {tool["name"] for tool in tools}, tools
 
     def result(identifier, error=False):
         reply = replies[identifier]

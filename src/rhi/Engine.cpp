@@ -136,14 +136,18 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
     GpuFrameTime cliGpu;
     std::vector<double> viewportHostMs, viewportGpuMs;
     GpuFrameTime viewportGpu;
+    std::optional<NeuralMetrics> viewportMetrics;
     std::string viewportExperiment;
     std::uint64_t viewportGeneration = 0;
+    std::uint32_t viewportStartStep = 0;
     const auto flushViewportMetrics = [&] {
         if (viewportHostMs.empty())
             return;
         const auto frames = static_cast<std::uint32_t>(viewportHostMs.size());
+        const auto steps = viewportMetrics ? viewportMetrics->step - viewportStartStep : 0u;
         report_.telemetry->renderBatch({}, {}, viewportExperiment, frames, frames, "completed", viewportGpu,
-                                       viewportHostMs, viewportGpuMs, gpu.memoryBudget());
+                                       viewportHostMs, viewportGpuMs, gpu.memoryBudget(), viewportMetrics, gpu.cooperativeMatrix, steps);
+        if (viewportMetrics) viewportStartStep = viewportMetrics->step;
         viewportHostMs.clear();
         viewportGpuMs.clear();
     };
@@ -240,13 +244,17 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
                 continue;
             if (report_.telemetry && renderer.renderedExperiment()) {
                 handler.previewFrame(validationBefore);
-                if (viewportGeneration != sandbox.generation()) {
+                const auto& current = sandbox.experiment().metrics;
+                if (viewportGeneration != sandbox.generation() ||
+                    (current && viewportMetrics && current->step < viewportMetrics->step)) {
                     flushViewportMetrics();
+                    viewportStartStep = 0;
                     viewportGeneration = sandbox.generation();
                     viewportExperiment = report_.experiment;
                 }
                 viewportHostMs.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
                 auto& profiler = sandbox.experiment().profiler;
+                viewportMetrics = sandbox.experiment().metrics;
                 viewportGpu = profiler.last();
                 if (profiler.timestampsAvailable()) viewportGpuMs.push_back(viewportGpu.total);
                 if (viewportHostMs.size() >= 120) flushViewportMetrics();
@@ -293,7 +301,8 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
     if (report_.telemetry && options_.headless && !cliHostMs.empty()) {
         report_.telemetry->modelFrame({}, report_.experiment, report_.ok());
         report_.telemetry->renderBatch({}, {}, report_.experiment, static_cast<std::uint32_t>(report_.frames),
-            options_.frames, report_.ok() ? "completed" : "failed", cliGpu, cliHostMs, cliGpuMs, gpu.memoryBudget());
+            options_.frames, report_.ok() ? "completed" : "failed", cliGpu, cliHostMs, cliGpuMs, gpu.memoryBudget(),
+            sandbox.active() ? sandbox.experiment().metrics : std::nullopt, gpu.cooperativeMatrix);
     }
 }
 }

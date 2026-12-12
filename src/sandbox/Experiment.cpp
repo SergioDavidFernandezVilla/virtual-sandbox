@@ -41,6 +41,7 @@ Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExt
           const TelemetrySpan load(telemetry, "resource_load", manifest.name);
           return GpuResources(gpu, manifest, draw, cache, previous ? &previous->resources_ : nullptr, forceAssets);
       }()), graph_(manifest.graph) {
+    if (manifest.neuralSdf) readback_ = std::make_unique<NeuralReadback>(gpu);
     for (const auto index : graph_.order) {
         const auto& spec = manifest.passes[index];
         if (spec.render2D && spec.outputs.front() == "final")
@@ -192,7 +193,8 @@ void Experiment::record(std::size_t slot, VkCommandBuffer commands, float delta,
         const auto i = graph_.order[position];
         const auto& pass = passes[i];
         // Initialize new resources once. Subsequent paused redraws read the existing simulation state.
-        if (!initialize && (pass->once || (!advance && pass->writesSimulationState())))
+        if (pass->training && !advance) continue;
+        if (!initialize && (pass->once || (!neural() && !advance && pass->writesSimulationState())))
             continue;
         const bool labelPass = vkCmdBeginDebugUtilsLabelEXT && vkCmdEndDebugUtilsLabelEXT;
         if (labelPass) {
@@ -215,6 +217,11 @@ void Experiment::record(std::size_t slot, VkCommandBuffer commands, float delta,
         profiler.endPass(slot, commands);
         if (labelPass)
             vkCmdEndDebugUtilsLabelEXT(commands);
+    }
+    if (readback_) {
+        const rg::UseOf use{"summary", rg::Use::transfer_src, rg::copy};
+        executor_.apply(commands, planner_.before(graph_, {&use, 1}), resources_);
+        readback_->copy(commands, slot, resources_.buffers.at("summary").handle);
     }
     invalidated_ = false;
     recordedView_ = view2D;
@@ -255,6 +262,10 @@ std::vector<std::vector<rg::Barrier>> Experiment::referenceBarriers() const {
         const auto& uses = graph_.passes[i].uses;
         result.push_back(snapshot.before(graph_, uses));
         snapshot.finish(uses);
+    }
+    if (neural()) {
+        const rg::UseOf use{"summary", rg::Use::transfer_src, rg::copy};
+        result.push_back(snapshot.before(graph_, {&use, 1}));
     }
     return result;
 }

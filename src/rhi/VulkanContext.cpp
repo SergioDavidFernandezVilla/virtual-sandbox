@@ -86,6 +86,7 @@ VulkanContext::VulkanContext(SDL_Window* window, Report& report) {
     if (window || report.telemetry)
         memoryBudgetSupported_ = selected.enable_extension_if_present(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     physical = selected.physical_device;
+    cooperativeMatrix = selected.is_extension_present("VK_KHR_cooperative_matrix");
     report.gpu = selected.name;
     const auto builtDevice = require(vkb::DeviceBuilder(selected).build(), "Create Vulkan device");
     device = builtDevice.device;

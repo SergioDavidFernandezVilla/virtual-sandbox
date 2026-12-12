@@ -80,14 +80,19 @@ void badge(const AssetEntry& row, const Thumbnail& preview, ImVec2 pos, float he
         pos.y += 4;
     }
     const char* tag = row.directory ? "DIR" : kind == AssetKind::scene ? "SCENE" :
-        kind == AssetKind::model ? "glTF" : row.relative.extension()==".slang" ? "SLANG" :
+        kind == AssetKind::neural ? neuralBadge : kind == AssetKind::model ? "glTF" : row.relative.extension()==".slang" ? "SLANG" :
         kind == AssetKind::shader ? "GLSL" :
         kind == AssetKind::texture ? "IMG" : row.relative.extension()==".toml" ? "TOML" : "FILE";
     const float y = pos.y + (height-ImGui::GetFontSize())*.5f;
     if (preview.texture) {
-        const float w = std::min(width,height*preview.aspect), h = w/preview.aspect;
-        ImVec2 a{pos.x+(width-w)*.5f,pos.y+(height-h)*.5f};
+        const float available = !card && kind == AssetKind::neural ? width*.45f : width;
+        const float w = std::min(available,height*preview.aspect), h = w/preview.aspect;
+        ImVec2 a{pos.x+(available-w)*.5f,pos.y+(height-h)*.5f};
         draw->AddImage(preview.texture,a,{a.x+w,a.y+h});
+        if (kind == AssetKind::neural) {
+            const ImVec2 label = card ? pos : ImVec2(pos.x+width-unit*1.85f,y);
+            draw->AddText(label, ImGui::GetColorU32(ImGuiCol_Text), tag);
+        }
     } else {
         const auto color = kind == AssetKind::scene ? 0x94c5ff : kind == AssetKind::shader ? 0xeabf80 :
             kind == AssetKind::model ? 0xc1a9ff : kind == AssetKind::texture ? 0x86dabb : 0xaebaca;
@@ -148,7 +153,7 @@ void ContentBrowserPanel::list(SceneEditor& scene, std::optional<EditorAction>& 
         ImGui::PushID(pathText(file).c_str());
         const bool pressed = ImGui::Selectable("##asset",selected_==file,ImGuiSelectableFlags_AllowDoubleClick,{card,h});
         Thumbnail image;
-        if (!row.directory && kind==AssetKind::texture)
+        if (!row.directory && (kind==AssetKind::texture || kind==AssetKind::neural))
             if (auto* source = scene.previews)
                 image = source->request(root_,file,snapshot_);
         badge(row,image,pos,h,card);

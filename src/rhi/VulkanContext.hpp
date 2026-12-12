@@ -13,6 +13,7 @@ struct VulkanContext {
     ~VulkanContext();
     MemoryBudget memoryBudget() const;
 
+    bool cooperativeMatrix = false;
     VkInstance instance = VK_NULL_HANDLE;
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     VkPhysicalDevice physical = VK_NULL_HANDLE;

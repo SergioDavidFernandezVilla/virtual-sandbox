@@ -36,6 +36,7 @@ private:
     ControlReply perform(const SceneCommand& request);
     ControlReply perform(const SetParams& request);
     ControlReply perform(const SetCamera& request);
+    ControlReply perform(const GetNeuralMetrics& request);
     ControlReply perform(const GetGpuTimings& request);
     ControlReply perform(const GetRenderGraph& request);
     ControlReply perform(const GetJob& request);
