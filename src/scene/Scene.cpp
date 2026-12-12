@@ -50,6 +50,10 @@ void validate(const SceneEntity& e) {
     if (e.mesh && (e.mesh->mesh.empty() || e.mesh->mesh.find('\0') != std::string::npos ||
         !finite(e.mesh->base_color)))
         throw std::invalid_argument("Invalid mesh name or color");
+    if (e.mesh) validatePbrMaterial(e.mesh->material);
+    if (e.light && (!std::isfinite(e.light->shadowBias) || !std::isfinite(e.light->normalBias) ||
+                    e.light->shadowBias < 0 || e.light->normalBias < 0))
+        throw std::invalid_argument("Shadow biases must be finite and nonnegative");
     if (e.light && (!finite(e.light->color) || !std::isfinite(e.light->intensity) ||
         !std::isfinite(e.light->range) || e.light->intensity < 0 || e.light->range <= 0))
         throw std::invalid_argument("Lights require finite color, nonnegative intensity and positive range");

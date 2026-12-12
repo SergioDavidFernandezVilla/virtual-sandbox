@@ -5,18 +5,19 @@
 
 namespace vsb {
 GpuImage allocateImage(const VulkanContext& gpu, DeletionQueue& cleanup, VkExtent2D extent,
-    VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, std::uint32_t levels) {
+    VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, std::uint32_t levels, bool cube) {
+    const VkImageCreateFlags flags = cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
     VkImageFormatProperties limits{};
     if (gpu.surface && !(usage & VK_IMAGE_USAGE_SAMPLED_BIT)) {
         VkImageFormatProperties supported{};
         if (vkGetPhysicalDeviceImageFormatProperties(gpu.physical, format, VK_IMAGE_TYPE_2D,
-                VK_IMAGE_TILING_OPTIMAL, usage | VK_IMAGE_USAGE_SAMPLED_BIT, 0, &supported) == VK_SUCCESS &&
+                VK_IMAGE_TILING_OPTIMAL, usage | VK_IMAGE_USAGE_SAMPLED_BIT, flags, &supported) == VK_SUCCESS &&
             extent.width <= supported.maxExtent.width && extent.height <= supported.maxExtent.height)
             usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
     }
     VK_CHECK(vkGetPhysicalDeviceImageFormatProperties(gpu.physical, format, VK_IMAGE_TYPE_2D,
-        VK_IMAGE_TILING_OPTIMAL, usage, 0, &limits));
-    if (extent.width > limits.maxExtent.width || extent.height > limits.maxExtent.height || levels > limits.maxMipLevels)
+        VK_IMAGE_TILING_OPTIMAL, usage, flags, &limits));
+    if (extent.width > limits.maxExtent.width || extent.height > limits.maxExtent.height || levels > limits.maxMipLevels || (cube && limits.maxArrayLayers < 6))
         throw std::runtime_error("Image extent exceeds format limits");
 
     GpuImage image;
@@ -27,11 +28,12 @@ GpuImage allocateImage(const VulkanContext& gpu, DeletionQueue& cleanup, VkExten
 
     VkImageCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    info.flags = flags;
     info.imageType = VK_IMAGE_TYPE_2D;
     info.format = format;
     info.extent = {extent.width, extent.height, 1};
     info.mipLevels = levels;
-    info.arrayLayers = 1;
+    info.arrayLayers = cube ? 6 : 1;
     info.samples = VK_SAMPLE_COUNT_1_BIT;
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
     info.usage = usage;
@@ -46,9 +48,9 @@ GpuImage allocateImage(const VulkanContext& gpu, DeletionQueue& cleanup, VkExten
     VkImageViewCreateInfo view{};
     view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     view.image = image.image;
-    view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    view.viewType = cube ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D;
     view.format = format;
-    view.subresourceRange = {aspect, 0, levels, 0, 1};
+    view.subresourceRange = {aspect, 0, levels, 0, info.arrayLayers};
     VK_CHECK(vkCreateImageView(gpu.device, &view, nullptr, &image.view));
     cleanup.push([device = gpu.device, handle = image.view] { vkDestroyImageView(device, handle, nullptr); });
     return image;
@@ -66,18 +68,22 @@ GpuResources::GpuResources(const VulkanContext& gpu, const Manifest& manifest, c
     for (const auto& [name, spec] : manifest.resources) {
         auto& resource = images[name];
         resource.pingPong = spec.pingPong;
-        const auto format = spec.format == "r32f" ? VK_FORMAT_R32_SFLOAT :
+        const auto format = spec.depth() ? VK_FORMAT_D32_SFLOAT : spec.format == "r32f" ? VK_FORMAT_R32_SFLOAT :
             spec.format == "rgba8" ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R16G16B16A16_SFLOAT;
-        const double width = std::max(1.0, std::round(draw.extent.width * spec.scale));
-        const double height = std::max(1.0, std::round(draw.extent.height * spec.scale));
+        const double width = spec.extent ? (*spec.extent)[0] : std::max(1.0, std::round(draw.extent.width * spec.scale));
+        const double height = spec.extent ? (*spec.extent)[1] : std::max(1.0, std::round(draw.extent.height * spec.scale));
         const bool attachment = std::ranges::any_of(manifest.passes, [&](const PassSpec& pass) {
             return pass.graphics && std::ranges::find(pass.outputs, name) != pass.outputs.end();
         });
-        VkImageUsageFlags usage = VK_IMAGE_USAGE_STORAGE_BIT;
+        VkImageUsageFlags usage = spec.depth() ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT :
+                                                   VK_IMAGE_USAGE_STORAGE_BIT;
         if (std::ranges::any_of(manifest.passes, [&](const PassSpec& pass) {
                 return std::ranges::find(pass.sampled, name) != pass.sampled.end();
             }))
             usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+        if (spec.depth() && !depthSampler)
+            depthSampler = std::make_shared<TextureSampler>(gpu.device, VK_FILTER_NEAREST,
+                VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, 1);
         if (attachment)
             usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
         if (spec.pingPong)
@@ -88,7 +94,8 @@ GpuResources::GpuResources(const VulkanContext& gpu, const Manifest& manifest, c
         if (width > limits.maxExtent.width || height > limits.maxExtent.height)
             throw ExperimentError({displayPath(manifest.path), spec.line, "Scaled image exceeds GPU size limits"});
         const VkExtent2D extent{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
-        resource.images[0] = allocateImage(gpu, cleanup_, extent, format, usage, VK_IMAGE_ASPECT_COLOR_BIT);
+        resource.images[0] = allocateImage(gpu, cleanup_, extent, format, usage,
+            spec.depth() ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT);
         if (spec.pingPong)
             resource.images[1] = allocateImage(gpu, cleanup_, extent, format, usage, VK_IMAGE_ASPECT_COLOR_BIT);
     }

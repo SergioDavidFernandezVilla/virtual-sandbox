@@ -25,11 +25,18 @@ VkPipeline graphicsPipeline(const VulkanContext& gpu, VkPipelineLayout layout, c
     stages[0].pName = vertex.entry;
     stages[1].pName = fragment.entry;
 
-    constexpr std::array<VkVertexInputAttributeDescription, 4> supported{{
+    constexpr std::array<VkVertexInputAttributeDescription, 11> supported{{
         {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position)},
         {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normal)},
         {2, 0, VK_FORMAT_R32_SFLOAT, offsetof(Vertex, u)},
-        {3, 0, VK_FORMAT_R32_SFLOAT, offsetof(Vertex, v)}
+        {3, 0, VK_FORMAT_R32_SFLOAT, offsetof(Vertex, v)},
+        {4, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, textureUv)},
+        {5, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, textureUv) + sizeof(glm::vec2)},
+        {6, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, textureUv) + 2 * sizeof(glm::vec2)},
+        {7, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, textureUv) + 3 * sizeof(glm::vec2)},
+        {8, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, textureUv) + 4 * sizeof(glm::vec2)},
+        {9, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, tangent)},
+        {10, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, color)}
     }};
     std::vector<VkVertexInputAttributeDescription> attributes;
     for (const auto& input : reflected.vertexInputs) {
@@ -65,7 +72,8 @@ VkPipeline graphicsPipeline(const VulkanContext& gpu, VkPipelineLayout layout, c
     VkPipelineDepthStencilStateCreateInfo depth{};
     depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     depth.depthTestEnable = depth.depthWriteEnable = spec.depth ? VK_TRUE : VK_FALSE;
-    depth.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
+    depth.depthWriteEnable = spec.depth && !spec.skybox && !spec.transparent;
+    depth.depthCompareOp = spec.skybox ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL;
 
     VkPipelineColorBlendAttachmentState attachment{};
     attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
@@ -139,7 +147,7 @@ void beginGraphics(VkCommandBuffer commands, std::span<ImageResource* const> col
         z.imageView = depth->view;
         z.imageLayout = depth->layout;
         z.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        z.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        z.storeOp = depth->inspectable ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
         z.clearValue.depthStencil = {0.0f, 0};
     }
 

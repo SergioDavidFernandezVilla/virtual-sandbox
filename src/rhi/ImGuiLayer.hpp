@@ -19,7 +19,7 @@ public:
     std::unique_ptr<Thumbnails> thumbnails;
     std::uint64_t viewportTexture(std::size_t slot, VkImageView view);
     static void drawViewportImage(std::uint64_t texture, ImVec2 size);
-    void bindViewport(std::size_t slot, const GpuImage& image, bool final, bool premultiplied);
+    void bindViewport(std::size_t slot, const GpuImage& image, bool final, bool premultiplied, bool orthographicDepth);
     void releaseViewport();
     void render(VkCommandBuffer commands, VkImageView target, VkExtent2D extent);
 
@@ -37,7 +37,7 @@ private:
     VkSampler sampler_ = VK_NULL_HANDLE;
     VkSampler nearest_ = VK_NULL_HANDLE;
     std::array<VkDescriptorSet, MAX_FRAMES_IN_FLIGHT> viewports_{};
-    std::array<VkPipeline, 4> composites_{};
+    std::array<VkPipeline, 6> composites_{};
     VkPipeline activeComposite_ = VK_NULL_HANDLE;
     DeletionQueue viewportPipelineCleanup_;
     DeletionQueue cleanup_;

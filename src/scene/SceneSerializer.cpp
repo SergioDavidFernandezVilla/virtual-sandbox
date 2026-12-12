@@ -103,6 +103,22 @@ SceneEntity readEntity(const toml::node& node) {
     if (fields.contains("mesh"))
         entity.mesh = MeshComponent{field(fields, "mesh", std::string{}), vector<4>(fields, "color", glm::vec4{1}),
                                     field(fields, "visible", true)};
+    if (const auto* material = fields.get("material")) {
+        if (!entity.mesh)
+            invalid(*material, "Material requires a mesh");
+        const auto& properties = table(*material);
+        auto& pbr = entity.mesh->material;
+        if (properties.contains("base_color"))
+            pbr.baseColor = vector<4>(properties, "base_color", glm::vec4(1));
+        if (properties.contains("metallic"))
+            pbr.metallic = field(properties, "metallic", 1.0f);
+        if (properties.contains("roughness"))
+            pbr.roughness = field(properties, "roughness", 1.0f);
+        if (properties.contains("emissive"))
+            pbr.emissive = vector<3>(properties, "emissive", glm::vec3(0));
+        try { validatePbrMaterial(pbr); }
+        catch (const std::invalid_argument& error) { invalid(*material, error.what()); }
+    }
     if (const auto* light = fields.get("light")) {
         const auto& properties = table(*light);
         const auto type = field(properties, "type", std::string{"directional"});
@@ -110,7 +126,8 @@ SceneEntity readEntity(const toml::node& node) {
             invalid(*light, "Light type must be directional or point");
         entity.light = LightComponent{type == "point" ? LightComponent::Point : LightComponent::Directional,
             vector<3>(properties, "color", glm::vec3{1}), field(properties, "intensity", 1.0f),
-            field(properties, "range", 10.0f)};
+            field(properties, "range", 10.0f), field(properties, "casts_shadow", false),
+            field(properties, "shadow_bias", 0.001f), field(properties, "normal_bias", 0.02f)};
     }
     if (const auto* sprite = fields.get("sprite2d"))
         entity.sprite2D = readSprite(*sprite);
@@ -182,6 +199,24 @@ std::unique_ptr<SceneDocument> load_scene(const fs::path& path) {
             invalid(doc, "Missing [scene] table");
         auto result = std::make_unique<SceneDocument>();
         result->path = result->source = path;
+        auto& render = result->renderSettings;
+        if (const auto* environment = doc.get("environment")) {
+            const auto& values = table(*environment);
+            const auto mode = field(values, "mode", std::string{"procedural"});
+            render.hdr = field(values, "hdr", std::string{});
+            if ((mode != "procedural" && mode != "hdr") || ((mode == "hdr") != !render.hdr.empty()))
+                invalid(*environment, "Expected procedural mode or hdr mode with an HDR path");
+            render.environmentIntensity = field(values, "intensity", render.environmentIntensity);
+        }
+        if (const auto* post = doc.get("post_processing")) {
+            const auto& values = table(*post);
+            render.exposure = field(values, "exposure", render.exposure);
+            render.bloomThreshold = field(values, "bloom_threshold", render.bloomThreshold);
+            render.bloomKnee = field(values, "bloom_knee", render.bloomKnee);
+            render.bloomIntensity = field(values, "bloom_intensity", render.bloomIntensity);
+        }
+        try { validateRenderSettings(render); }
+        catch (const std::invalid_argument& error) { invalid(doc, error.what()); }
         result->name = field(*settings, "name", std::string{});
         if (result->name.empty())
             invalid(*settings, "Scene requires a name");

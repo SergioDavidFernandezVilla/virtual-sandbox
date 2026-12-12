@@ -24,13 +24,17 @@ public:
     bool dirty_since_save() const { return current_ != saved_; }
     void markSaved() { saved_ = current_; }
 
-    bool previewing(PreviewSource source) const { return preview_ && preview_->source == source; }
+    bool previewing(PreviewSource source) const {
+        return (preview_ && preview_->source == source) || (renderPreview_ && renderPreview_->first == source);
+    }
     void preview(PreviewSource source, const std::string& id, const TransformComponent& transform);
     void preview(PreviewSource source, const SetMesh& edit);
     void preview(PreviewSource source, const SetSprite2D& edit);
     void validateSprite(std::function<void(const Sprite2DComponent&)> fn) { validateSprite_ = std::move(fn); }
     void preview(PreviewSource source, const SetLight& edit);
+    void preview(PreviewSource source, const RenderSettings& value);
     void finishPreview(PreviewSource source);
+    void bindRenderSettings(RenderSettings& settings) { renderSettings_ = &settings; }
     void cancelPreview();
     void cancelPreview(PreviewSource source);
     void validateMesh(std::function<void(const std::string&)> validate) { validateMesh_ = std::move(validate); }
@@ -40,6 +44,7 @@ private:
     struct Change { Snapshot before, after; };
     struct Entry {
         std::vector<Change> changes;
+        std::optional<std::pair<RenderSettings, RenderSettings>> render;
         std::size_t before = 0, after = 0;
         std::string label;
     };
@@ -60,6 +65,8 @@ private:
     std::size_t current_ = 0, saved_ = 0, serial_ = 0;
     std::deque<Entry> undo_, redo_;
     std::optional<Preview> preview_;
+    RenderSettings* renderSettings_ = nullptr;
+    std::optional<std::pair<PreviewSource, RenderSettings>> renderPreview_;
     std::function<void(const std::string&)> validateMesh_;
 };
 }

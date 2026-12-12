@@ -41,7 +41,7 @@ void rebasePipeline(toml::table& doc, const fs::path& source, const fs::path& ta
     if (auto* passes = doc.get_as<toml::array>("pass"))
         for (auto& pass : *passes)
             if (auto* spec = pass.as_table())
-                for (const auto* field : {"shader", "vertex", "fragment"})
+                for (const auto* field : {"shader", "vertex", "fragment", "sky_vertex", "sky_fragment"})
                     rebase(*spec, field, source, target);
 }
 
@@ -59,6 +59,19 @@ toml::table writeEntity(const SceneEntity& entity, const fs::path& source, const
         data.insert("mesh", isMeshPath(mesh->mesh) && !path.has_root_path() && source != target ?
             relativeAsset(source / path, target) : mesh->mesh);
         writeVector(data, "color", mesh->base_color, glm::vec4{1});
+        toml::table material;
+        if (mesh->material.baseColor)
+            writeVector(material, "base_color", *mesh->material.baseColor, glm::vec4(-1));
+        if (mesh->material.metallic)
+            material.insert("metallic", *mesh->material.metallic);
+        if (mesh->material.roughness)
+            material.insert("roughness", *mesh->material.roughness);
+        if (mesh->material.emissive)
+            writeVector(material, "emissive", *mesh->material.emissive, glm::vec3(-1));
+        if (!material.empty()) {
+            material.is_inline(true);
+            data.insert("material", std::move(material));
+        }
         if (!mesh->visible)
             data.insert("visible", false);
     }
@@ -71,6 +84,10 @@ toml::table writeEntity(const SceneEntity& entity, const fs::path& source, const
             fields.insert("intensity", light->intensity);
         if (light->range != 10.0f)
             fields.insert("range", light->range);
+        const LightComponent defaults;
+        if (light->castsShadow) fields.insert("casts_shadow", true);
+        if (light->shadowBias != defaults.shadowBias) fields.insert("shadow_bias", light->shadowBias);
+        if (light->normalBias != defaults.normalBias) fields.insert("normal_bias", light->normalBias);
         fields.is_inline(true);
         data.insert("light", std::move(fields));
     }
@@ -140,6 +157,22 @@ void save_scene(SceneDocument& document, const fs::path& path) {
     if (!camera2D.empty())
         scene.insert("camera2d", std::move(camera2D));
     doc.insert("scene", std::move(scene));
+    doc.erase("environment");
+    doc.erase("post_processing");
+    const auto& render = document.renderSettings;
+    const RenderSettings renderDefaults;
+    if (!render.hdr.empty() || render.environmentIntensity != renderDefaults.environmentIntensity) {
+        toml::table environment{{"mode", render.hdr.empty() ? "procedural" : "hdr"},
+                                {"intensity", render.environmentIntensity}};
+        if (!render.hdr.empty())
+            environment.insert("hdr", source == target ? render.hdr : relativeAsset(source / pathFromText(render.hdr), target));
+        doc.insert("environment", std::move(environment));
+    }
+    if (render.exposure != renderDefaults.exposure || render.bloomThreshold != renderDefaults.bloomThreshold ||
+        render.bloomKnee != renderDefaults.bloomKnee || render.bloomIntensity != renderDefaults.bloomIntensity)
+        doc.insert("post_processing", toml::table{{"exposure", render.exposure},
+            {"bloom_threshold", render.bloomThreshold}, {"bloom_knee", render.bloomKnee},
+            {"bloom_intensity", render.bloomIntensity}});
     toml::array entities;
     for (const auto& id : document.scene.orderedIds())
         entities.push_back(writeEntity(document.scene.entity(id), source, target));

@@ -1,5 +1,6 @@
 #include "editor/AssetsPanel.hpp"
 #include "editor/InspectorPanel.hpp"
+#include "editor/EditorWidgets.hpp"
 #include "core/PathText.hpp"
 #include "editor/ContentBrowserPanel.hpp"
 #include "sandbox/Experiment.hpp"
@@ -188,12 +189,15 @@ void InspectorPanel::draw(Experiment* experiment, const ContentBrowserPanel& bro
         return;
     }
     if (ImGui::Begin("Inspector", &visible)) {
+        scene.pbrInspector = experiment && experiment->graph().resources.contains("environment_cube");
         if (scene.document && scene.document->scene.contains(scene.selected)) {
             if (experiment) assetDrop(scene,*experiment,false);
             inspectEntity(scene);
         } else {
             inspectFile(browser.root(), browser.selected());
         }
+        if (scene.pbrInspector && scene.document && !scene.document->scene.contains(scene.selected))
+            widgets::renderSettings(scene);
         scene.historyShortcuts();
         if (!scene.error.empty())
             ImGui::TextWrapped("%s", scene.error.c_str());

@@ -63,7 +63,7 @@ struct Check {
                         const auto k = key.str();
                         if (auto ref = value.value<std::string>(); ref &&
                             (k == "pipeline" || k == "path" || k == "shader" || k == "vertex" || k == "fragment" ||
-                             k == "init_file" || k == "texture_file" ||
+                             k == "init_file" || k == "texture_file" || k == "hdr" || k == "sky_vertex" || k == "sky_fragment" ||
                              (k == "mesh" && assetKind(pathFromText(*ref)) == AssetKind::model)))
                             dependency(*ref);
                         self(self,value);

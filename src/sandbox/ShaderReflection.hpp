@@ -19,6 +19,7 @@ struct ResourceBinding {
     VkFormat format;
     VkDescriptorType type;
     VkShaderStageFlags stages;
+    bool cube = false;
 };
 
 struct UniformBinding {
@@ -32,7 +33,8 @@ struct ShaderLayout {
     std::vector<ResourceBinding> resources;
     std::optional<UniformBinding> paramBinding;
     std::optional<UniformBinding> cameraBinding;
-    std::optional<UniformBinding> sceneObjectsBinding, sceneLightsBinding;
+    std::optional<UniformBinding> sceneObjectsBinding, sceneLightsBinding, scenePbrBinding;
+    unsigned materialBindings = 0;
     std::uint32_t paramBytes = 0;
     std::vector<ParamMember> members;
     std::uint32_t pushBytes = 0;

@@ -29,10 +29,31 @@ struct WorldTransformComponent {
     bool dirty{true};
 };
 
+struct PbrMaterial {
+    std::optional<glm::vec4> baseColor;
+    std::optional<float> metallic, roughness;
+    std::optional<glm::vec3> emissive;
+    bool operator==(const PbrMaterial&) const = default;
+};
+
+struct RenderSettings {
+    std::string hdr;
+    float environmentIntensity = 1.0f;
+    float exposure = 1.0f;
+    float bloomThreshold = 1.0f;
+    float bloomKnee = 0.5f;
+    float bloomIntensity = 0.12f;
+    bool operator==(const RenderSettings&) const = default;
+};
+
+void validateRenderSettings(const RenderSettings& settings);
+void validatePbrMaterial(const PbrMaterial& material);
+
 struct MeshComponent {
     std::string mesh;
     glm::vec4 base_color{1};
     bool visible{true};
+    PbrMaterial material{};
     bool operator==(const MeshComponent&) const = default;
 };
 
@@ -41,6 +62,9 @@ struct LightComponent {
     glm::vec3 color{1};
     float intensity = 1.0f;
     float range = 10.0f;
+    bool castsShadow = false;
+    float shadowBias = 0.001f;
+    float normalBias = 0.02f;
     bool operator==(const LightComponent&) const = default;
 };
 

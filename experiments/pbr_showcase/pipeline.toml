@@ -1,0 +1,70 @@
+pbr_environment = true
+
+[meshes]
+sphere = { path = "sphere.gltf" }
+plane = { path = "plane.gltf" }
+
+[resources]
+shadow_map = { format = "d32f", extent = [2048, 2048] }
+hdr_scene = { format = "rgba16f" }
+bloom_seed = { format = "rgba16f", scale = 0.5 }
+bloom_horizontal = { format = "rgba16f", scale = 0.5 }
+bloom = { format = "rgba16f", scale = 0.5 }
+
+[[pass]]
+name = "shadow_map"
+type = "graphics"
+vertex = "shadow.vert"
+fragment = "shadow.frag"
+source = "scene"
+depth_target = "shadow_map"
+cull = "none"
+outputs = []
+
+[[pass]]
+name = "pbr_hdr"
+type = "graphics"
+vertex = "mesh.vert"
+fragment = "mesh.frag"
+sky_vertex = "sky.vert"
+sky_fragment = "sky.frag"
+source = "scene"
+cull = "none"
+inputs = ["shadow_map", "environment_cube", "environment_diffuse", "environment_specular", "environment_brdf"]
+outputs = ["hdr_scene"]
+clear_color = [0.1, 0.15, 0.22, 1.0]
+accesses = { shadow_map = ["sampled_read"] }
+
+[[pass]]
+name = "bloom_extract"
+type = "compute"
+shader = "bloom_extract.comp"
+inputs = ["hdr_scene"]
+outputs = ["bloom_seed"]
+accesses = { hdr_scene = ["sampled_read"] }
+
+[[pass]]
+name = "bloom_horizontal"
+type = "compute"
+shader = "bloom_blur.comp"
+inputs = ["bloom_seed"]
+outputs = ["bloom_horizontal"]
+accesses = { bloom_seed = ["sampled_read"] }
+params = { direction = [1.0, 0.0] }
+
+[[pass]]
+name = "bloom"
+type = "compute"
+shader = "bloom_blur.comp"
+inputs = ["bloom_horizontal"]
+outputs = ["bloom"]
+accesses = { bloom_horizontal = ["sampled_read"] }
+params = { direction = [0.0, 1.0] }
+
+[[pass]]
+name = "tonemap"
+type = "compute"
+shader = "tonemap.comp"
+inputs = ["hdr_scene", "bloom"]
+outputs = ["final"]
+accesses = { hdr_scene = ["sampled_read"], bloom = ["sampled_read"] }

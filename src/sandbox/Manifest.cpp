@@ -45,21 +45,6 @@ double number(const toml::node& node) {
     return *value;
 }
 
-template<std::size_t N>
-std::array<std::uint32_t, N> dimensions(const toml::node& node) {
-    const auto& values = array(node);
-    if (values.size() != N)
-        invalid(node, "Expected " + std::to_string(N) + " dimensions");
-    std::array<std::uint32_t, N> result{};
-    for (std::size_t i = 0; i < N; ++i) {
-        const auto value = values[i].value_exact<std::int64_t>();
-        if (!value || *value < 1 || *value > std::numeric_limits<int>::max())
-            invalid(values[i], "Expected a positive dimension in range");
-        result[i] = static_cast<std::uint32_t>(*value);
-    }
-    return result;
-}
-
 ParamValue param(const toml::node& node) {
     if (const auto value = node.value_exact<bool>())
         return *value;
@@ -127,7 +112,7 @@ PassSpec readPass(const toml::node& entry, const Manifest& manifest,
     if (const auto* after = pass.get("depends_on"))
         spec.after = names(*after);
     spec.outputs = names(field(pass, "outputs"));
-    if (spec.outputs.empty())
+    if (spec.outputs.empty() && (!spec.graphics || spec.graphics->depthTarget.empty()))
         invalid(entry, "A pass needs at least one output");
     if (spec.render2D && spec.outputs.size() != 1)
         invalid(entry, "render_2d requires one color output");
@@ -142,6 +127,8 @@ PassSpec readPass(const toml::node& entry, const Manifest& manifest,
     for (const auto& output : spec.outputs) {
         const auto image = manifest.resources.find(output);
         const bool buffer = manifest.buffers.contains(output);
+        if (image != manifest.resources.end() && image->second.depth())
+            invalid(entry, "Bind depth outputs with depth_target");
         if (spec.graphics && buffer)
             invalid(entry, "Graphics outputs must be color images");
         if ((!buffer && image == manifest.resources.end() && output != "final") || !written.insert(output).second)
@@ -153,6 +140,12 @@ PassSpec readPass(const toml::node& entry, const Manifest& manifest,
         if (spec.graphics && !spec.graphics->clear && !defined.contains(output) && !pass.contains("accesses") && !spec.render2D)
             invalid(entry, "Graphics LOAD requires a previously initialized color attachment or clear_color");
         defined.insert(output);
+    }
+    if (spec.graphics && !spec.graphics->depthTarget.empty()) {
+        const auto& depth = spec.graphics->depthTarget;
+        if (used.contains(depth))
+            invalid(entry, "The depth attachment cannot also be a descriptor");
+        defined.insert(depth);
     }
     if (!spec.graphics && std::holds_alternative<std::monostate>(spec.dispatch) &&
         std::ranges::all_of(spec.outputs, [&](const std::string& output) { return manifest.buffers.contains(output); }))
@@ -185,6 +178,11 @@ Manifest readManifest(const std::filesystem::path& path, const SceneDocument* sc
         manifest.name = sceneDocument ? sceneDocument->name : string(field(scene, "name"));
         manifest.resolution = sceneDocument ? sceneDocument->resolution : dimensions<2>(field(scene, "resolution"));
         readResources(manifest, doc, scene);
+        if (const auto* environment = doc.get("pbr_environment")) {
+            manifest.pbrEnvironment = boolean(*environment);
+            if (manifest.pbrEnvironment && !sceneDocument)
+                invalid(*environment, "PBR environment requires a scene");
+        }
         if (sceneDocument)
             manifest.camera = sceneDocument->camera;
         std::set<std::string> defined, passNames;
@@ -198,6 +196,9 @@ Manifest readManifest(const std::filesystem::path& path, const SceneDocument* sc
         }
         for (const auto& [name, texture] : manifest.textures)
             defined.insert(name);
+        if (manifest.pbrEnvironment)
+            for (const auto* name : environmentBindings)
+                defined.insert(name);
         const auto& passes = field(doc, "pass");
         for (const auto& entry : array(passes))
             manifest.passes.push_back(readPass(entry, manifest, defined, passNames));

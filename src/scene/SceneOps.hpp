@@ -15,12 +15,15 @@ struct MeshEdit {
     std::optional<std::string> mesh;
     std::optional<glm::vec4> color;
     std::optional<bool> visible;
+    std::optional<PbrMaterial> material = {};
 };
 struct SetSprite2D { std::string id; std::optional<Sprite2DComponent> value; };
 struct LightEdit {
     std::optional<LightComponent::Type> type;
     std::optional<glm::vec3> color;
     std::optional<float> intensity, range;
+    std::optional<bool> castsShadow = {};
+    std::optional<float> shadowBias = {}, normalBias = {};
 };
 struct SetMesh { std::string id; std::optional<MeshEdit> value; };
 struct SetLight { std::string id; std::optional<LightEdit> value; };

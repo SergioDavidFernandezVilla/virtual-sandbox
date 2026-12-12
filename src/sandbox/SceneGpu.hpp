@@ -1,5 +1,6 @@
 #pragma once
 #include "sandbox/MeshLoader.hpp"
+#include "sandbox/MaterialBindings.hpp"
 #include "scene/SceneSerializer.hpp"
 #include <map>
 
@@ -21,6 +22,14 @@ using GpuSceneLights = std::array<GpuSceneLight, 8>;
 static_assert(sizeof(GpuSceneLights) == 384);
 
 struct Manifest;
+struct PbrDraw {
+    const GpuMesh* mesh;
+    const MeshPrimitive* primitive;
+    VkDescriptorSet material;
+    std::uint32_t object;
+    MeshAlphaMode alpha;
+    glm::vec3 center;
+};
 class SceneGpu {
 public:
     SceneGpu(const VulkanContext& gpu, const Manifest& pipeline, SceneDocument& scene);
@@ -31,7 +40,10 @@ public:
     const std::vector<const GpuMesh*>& draws() const { return draws_; }
     VkDescriptorBufferInfo objects() const;
     VkDescriptorBufferInfo lights() const;
-    bool needsFrame() const { return revision_ != document_.scene.revision(); }
+    VkDescriptorBufferInfo pbr() const;
+    VkDescriptorSetLayout materialLayout() const { return materialLayout_; }
+    const std::vector<PbrDraw>& pbrDraws() const { return pbrDraws_; }
+    bool needsFrame() const { return revision_ != document_.scene.revision() || settings_ != document_.renderSettings; }
     SceneDocument& document() const { return document_; }
 
 private:
@@ -47,9 +59,18 @@ private:
     const VulkanContext& gpu_;
     SceneDocument& document_;
     std::map<std::string, std::filesystem::path> aliases_;
+    DeletionQueue materialCleanup_;
+    VkDescriptorSetLayout materialLayout_ = VK_NULL_HANDLE;
+    std::shared_ptr<TextureAsset> materialWhite_;
+    std::map<std::string, std::unique_ptr<MaterialBindings>> materials_;
     std::map<std::string, std::unique_ptr<GpuMesh>> meshes_;
+    std::vector<PbrDraw> pbrDraws_;
     std::vector<const GpuMesh*> draws_;
-    Buffer objects_, lights_;
+    std::map<std::string, SceneBounds> bounds_;
+    std::uint32_t shadowResolution_ = 0;
+    RenderSettings settings_;
+    Buffer objects_, lights_, pbr_;
+    VkDeviceSize pbrBytes_ = 0;
     VkDeviceSize objectBytes_ = sizeof(GpuSceneObject);
     std::size_t revision_ = 0;
 };

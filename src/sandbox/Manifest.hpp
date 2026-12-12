@@ -23,6 +23,8 @@ struct ResourceSpec {
     double scale = 1;
     std::uint32_t line = 0;
     bool pingPong = false;
+    std::optional<std::array<std::uint32_t, 2>> extent;
+    bool depth() const { return format == "d32f"; }
 };
 
 struct BufferSpec {
@@ -49,10 +51,13 @@ struct SceneDocument;
 
 struct GraphicsSpec {
     std::filesystem::path vertex;
-    std::filesystem::path fragment;
+    std::filesystem::path fragment, skyVertex, skyFragment;
     std::string mesh;
     bool sceneSource = false;
     bool depth = true;
+    std::string depthTarget;
+    bool skybox = false;
+    bool transparent = false;
     CullMode cull = CullMode::back;
     std::optional<std::array<float, 4>> clear;
 };
@@ -73,6 +78,10 @@ struct PassSpec {
     std::uint32_t line = 0;
 };
 
+inline constexpr std::array environmentBindings{
+    "environment_cube", "environment_diffuse", "environment_specular", "environment_brdf"
+};
+
 struct Manifest {
     std::filesystem::path path;
     std::string name;
@@ -84,9 +93,10 @@ struct Manifest {
     std::map<std::string, std::filesystem::path> meshes;
     std::vector<PassSpec> passes;
     rg::Graph graph;
+    bool pbrEnvironment = false;
 };
 
-inline std::string depthResource(const PassSpec& pass) { return "@depth:" + pass.name; }
+inline std::string depthResource(const PassSpec& pass) { return pass.graphics->depthTarget.empty() ? "@depth:" + pass.name : pass.graphics->depthTarget; }
 inline std::string instanceResource(const PassSpec& pass) { return "@instances:" + pass.name; }
 std::string displayPath(const std::filesystem::path& path);
 std::filesystem::path shaderPathFromUtf8(std::string_view text);

@@ -18,6 +18,7 @@ struct Properties {
     bool open;
 };
 void field(const char* label);
+void renderSettings(SceneEditor& editor);
 void transform(SceneEditor& editor, SceneEntity& entity);
 }
 }

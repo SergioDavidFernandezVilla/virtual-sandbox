@@ -31,6 +31,7 @@ DESCRIPTIONS = {
     "experiments/hdri_data": "HDR texture and binary buffer example.",
     "experiments/hdri_data/assets": "HDR experiment textures and data.",
     "experiments/hello_sdf": "Minimal SDF ray marching example.",
+    "experiments/pbr_showcase": "Forward glTF PBR, directional shadows, IBL, bloom, and ACES.",
     "experiments/render_2d_smoke": "Compute heatmap and blended instanced SDF regression scene.",
     "experiments/sdf_showcase": "SDF scene with finishing effects and post-processing.",
     "scripts": "Repository automation.",

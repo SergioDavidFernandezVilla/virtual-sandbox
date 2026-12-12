@@ -190,7 +190,7 @@ std::uint64_t ImGuiLayer::viewportTexture(std::size_t slot, VkImageView view) {
 }
 
 // The slot fence has signalled. Resolve ping-pong after record, before ImGui records any binds.
-void ImGuiLayer::bindViewport(std::size_t slot, const GpuImage& image, bool final, bool premultiplied) {
+void ImGuiLayer::bindViewport(std::size_t slot, const GpuImage& image, bool final, bool premultiplied, bool orthographicDepth) {
     VkDescriptorImageInfo info{final ? sampler_ : nearest_, image.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkWriteDescriptorSet write{};
     write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -200,11 +200,13 @@ void ImGuiLayer::bindViewport(std::size_t slot, const GpuImage& image, bool fina
     write.pImageInfo = &info;
     vkUpdateDescriptorSets(gpu_.device, 1, &write, 0, nullptr);
     activeComposite_ = VK_NULL_HANDLE;
-    if (final && !premultiplied)
+    const bool srgbTarget = format_ == VK_FORMAT_B8G8R8A8_SRGB || format_ == VK_FORMAT_R8G8B8A8_SRGB ||
+                            format_ == VK_FORMAT_A8B8G8R8_SRGB_PACK32;
+    if (final && !premultiplied && !srgbTarget)
         return;
-    const unsigned mode = final ? 0 : image.format == VK_FORMAT_R16G16B16A16_SFLOAT ? 1 :
+    const unsigned mode = final ? (srgbTarget ? 5 : 0) : orthographicDepth ? 4 : image.format == VK_FORMAT_R16G16B16A16_SFLOAT ? 1 :
         image.format == VK_FORMAT_R8G8B8A8_UNORM ? 2 : 3;
-    constexpr const char* shaders[]{"viewport_composite.frag","viewport_hdr.frag","viewport_rgb.frag","viewport_scalar.frag"};
+    constexpr const char* shaders[]{"viewport_composite.frag","viewport_hdr.frag","viewport_rgb.frag","viewport_scalar.frag","viewport_depth.frag","viewport_srgb.frag"};
     auto& pipeline = composites_[mode];
     if (!pipeline)
         pipeline = createViewportComposite(gpu_, format_, viewportPipelineCleanup_, shaders[mode]);

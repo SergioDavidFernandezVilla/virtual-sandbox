@@ -82,7 +82,8 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
         if (viewport->renderedImage) {
             const auto& image = experiment->prepareSample(commands, viewport->target.name);
             present->overlay.bindViewport(slot, image, image.image == experiment->draw.image,
-                                          experiment->premultipliedOutput());
+                                          experiment->premultipliedOutput(),
+                image.aspect == VK_IMAGE_ASPECT_DEPTH_BIT && !viewport->target.name.starts_with('@'));
         }
         const auto destination = present->chain.images[index];
         transition(commands, destination, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);

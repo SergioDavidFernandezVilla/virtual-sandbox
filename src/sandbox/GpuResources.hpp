@@ -32,7 +32,7 @@ struct GpuBuffer {
 };
 
 GpuImage allocateImage(const VulkanContext& gpu, DeletionQueue& cleanup, VkExtent2D extent,
-    VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, std::uint32_t levels = 1);
+    VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, std::uint32_t levels = 1, bool cube = false);
 class RenderGraphExecutor;
 
 class GpuResources {
@@ -42,7 +42,7 @@ public:
     std::vector<rg::UseOf> initialUses(bool force) const;
     void reset(VkCommandBuffer commands, bool explicitReset, const rg::Graph& graph,
                rg::Planner& planner, const RenderGraphExecutor& executor);
-    std::shared_ptr<TextureSampler> fieldSampler;
+    std::shared_ptr<TextureSampler> fieldSampler, depthSampler;
     std::shared_ptr<TextureAsset> whiteTexture;
     std::map<std::string, ImageResource> images;
     std::map<std::string, GpuBuffer> buffers;

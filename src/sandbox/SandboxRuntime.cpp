@@ -19,6 +19,10 @@ void appendFiles(std::vector<std::filesystem::path>& paths, const Manifest& mani
         if (pass.graphics) {
             paths.push_back(pass.graphics->vertex);
             paths.push_back(pass.graphics->fragment);
+            if (!pass.graphics->skyVertex.empty()) {
+                paths.push_back(pass.graphics->skyVertex);
+                paths.push_back(pass.graphics->skyFragment);
+            }
             if (!pass.graphics->sceneSource)
                 paths.push_back(manifest.meshes.at(pass.graphics->mesh));
         } else {
@@ -81,6 +85,8 @@ void SandboxRuntime::activate(const Manifest& manifest, SceneDocument* scene, bo
     for (const auto index : manifest.graph.order)
         timings.push_back({manifest.passes[index].name});
     appendFiles(shaders, manifest);
+    if (scene && !scene->renderSettings.hdr.empty())
+        shaders.push_back(scene->source.parent_path() / shaderPathFromUtf8(scene->renderSettings.hdr));
     if (scene)
         for (const auto& id : scene->scene.orderedIds()) {
             const auto entity = scene->scene.entity(id);
@@ -147,7 +153,7 @@ bool SandboxRuntime::attempt(std::filesystem::path path, bool preserve, bool for
     try {
         std::unique_ptr<SceneDocument> next;
         auto* retained = preserve ? scene_.get() : nullptr;
-        if (retained && activeManifest_ && std::ranges::any_of(activeManifest_->passes, &PassSpec::render2D) &&
+        if (retained && activeManifest_ && (activeManifest_->pbrEnvironment || std::ranges::any_of(activeManifest_->passes, &PassSpec::render2D)) &&
             !retained->commands.dirty_since_save() && !retained->commands.previewing(PreviewSource::inspector) &&
             !retained->commands.previewing(PreviewSource::gizmo) &&
             (!background || pendingChanges_.contains(shaderDependencyPath(retained->path))))

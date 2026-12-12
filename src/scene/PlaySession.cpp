@@ -15,6 +15,7 @@ std::unique_ptr<SceneDocument> PlaySession::copy(const SceneDocument* source) {
     doc->resolution = source->resolution;
     doc->camera = source->camera;
     doc->camera2D = source->camera2D;
+    doc->renderSettings = source->renderSettings;
     for (const auto& id : source->scene.orderedIds())
         doc->scene.insert(source->scene.entity(id));
     doc->scene.update_world_transforms();

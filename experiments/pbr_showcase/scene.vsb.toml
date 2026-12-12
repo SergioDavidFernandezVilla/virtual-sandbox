@@ -1,0 +1,60 @@
+[scene]
+name = "PBR Showcase"
+resolution = [1280, 720]
+pipeline = "pipeline.toml"
+
+[scene.camera]
+pos = [5.7, 3.5, 7.3]
+target = [0.0, 0.75, 0.0]
+fov = 41.0
+
+[environment]
+mode = "procedural"
+intensity = 1.0
+
+[post_processing]
+exposure = 1.0
+bloom_intensity = 0.22
+bloom_threshold = 1.4
+bloom_knee = 0.55
+
+[[entity]]
+id = "floor"
+name = "Shadow receiver"
+mesh = "plane"
+scale = [5.0, 1.0, 5.0]
+material = { base_color = [0.24, 0.29, 0.34, 1.0], metallic = 0.0, roughness = 0.66 }
+
+[[entity]]
+id = "metal"
+name = "Polished copper"
+mesh = "sphere"
+pos = [-1.25, 1.0, 0.0]
+material = { base_color = [0.88, 0.45, 0.24, 1.0], metallic = 1.0, roughness = 0.16 }
+
+[[entity]]
+id = "dielectric"
+name = "Rough ceramic"
+mesh = "sphere"
+pos = [1.25, 1.0, 0.0]
+material = { base_color = [0.16, 0.40, 0.57, 1.0], metallic = 0.0, roughness = 0.72 }
+
+[[entity]]
+id = "emissive"
+name = "Emissive marker"
+mesh = "sphere"
+pos = [0.0, 0.3, 1.5]
+scale = [0.30, 0.30, 0.30]
+material = { base_color = [0.12, 0.24, 0.34, 1.0], emissive = [0.45, 2.2, 6.0] }
+
+[[entity]]
+id = "sun"
+name = "Directional sun"
+rot = [-41.0, -28.0, 0.0]
+light = { type = "directional", color = [1.0, 0.84, 0.66], intensity = 4.5, casts_shadow = true, shadow_bias = 0.001, normal_bias = 0.025 }
+
+[[entity]]
+id = "fill"
+name = "Cool point fill"
+pos = [3.0, 3.0, 1.5]
+light = { type = "point", color = [0.40, 0.66, 1.0], intensity = 14.0, range = 10.0 }
