@@ -20,6 +20,7 @@ AssetKind assetKind(const fs::path& file) {
     const auto name = lower(pathText(file.filename()));
     const auto ext = lower(pathText(file.extension()));
     if (name.ends_with(".vsb.toml") && name != "project.vsb.toml") return AssetKind::scene;
+    if (ext == ".vsbnn") return AssetKind::neural;
     if (ext == ".glb" || ext == ".gltf") return AssetKind::model;
     if (ext == ".png" || ext == ".jpeg" || ext == ".jpg" || ext == ".hdr") return AssetKind::texture;
     if (ext == ".slang" || ext == ".glsl" || ext == ".comp" || ext == ".frag" || ext == ".vert")

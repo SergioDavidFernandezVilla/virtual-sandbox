@@ -42,7 +42,7 @@ def main():
         assert reply["jsonrpc"] == "2.0" and reply["id"] not in replies, reply
         replies[reply["id"]] = reply["result"]
     assert set(replies) == set(range(1, 9)), replies
-    assert len(replies[2]["tools"]) == 14 and any(t["name"] == "get_render_graph" for t in replies[2]["tools"]), replies[2]
+    assert len(replies[2]["tools"]) == 15 and {"get_neural_metrics", "get_render_graph"} <= set(t["name"] for t in replies[2]["tools"]), replies[2]
     for identifier in (3, 6):
         value = result(replies[identifier])
         assert value["status"] == "ok" and not value["shader_errors"], value

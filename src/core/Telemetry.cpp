@@ -178,7 +178,8 @@ void Telemetry::phase(std::string_view event, std::string_view name, double ms, 
 
 void Telemetry::renderBatch(const RequestContext& context, std::string_view job, std::string_view experiment,
     std::uint32_t completed, std::uint32_t total, std::string_view state, const GpuFrameTime& frame,
-    const std::vector<double>& host, const std::vector<double>& gpu, MemoryBudget memory) noexcept try {
+    const std::vector<double>& host, const std::vector<double>& gpu, MemoryBudget memory,
+    std::optional<NeuralMetrics> neural, bool cooperative, std::optional<std::uint32_t> steps) noexcept try {
     auto passes = Json::object();
     if (!gpu.empty())
         for (const auto& pass : frame.passes)
@@ -188,6 +189,14 @@ void Telemetry::renderBatch(const RequestContext& context, std::string_view job,
         {"heap_bytes", memory.capacity}, {"used_bytes", memory.available ? Json(memory.used) : Json(nullptr)},
         {"budget_bytes", memory.available ? Json(memory.budget) : Json(nullptr)}}}};
     const std::scoped_lock lock(mutex_);
+    if (neural) {
+        auto data = neural->compact();
+        data["loss_initial"] = neural->initialLoss;
+        data["loss_final"] = neural->loss;
+        data["steps"] = steps.value_or(std::min(completed, neural->step));
+        data["cooperative_matrix"] = cooperative;
+        measurements["neural"] = std::move(data);
+    }
     gpu_ = measurements;
     emitLocked("render_batch", context, {{"job_id", job.empty() ? Json(nullptr) : Json(job)}, {"experiment", experiment},
         {"state", state}, {"completed_frames", completed}, {"total_frames", total}, {"gpu", std::move(measurements)}});

@@ -101,7 +101,7 @@ ControlReply EngineControl::perform(const LoadExperiment& request) {
     const auto success = runtime_.load(path);
     const auto validation = report_.validationCount();
     if (success && report_.headless)
-        renderer_.draw(runtime_, nullptr, stepDelta);
+        renderer_.draw(runtime_, nullptr, stepDelta, nullptr, nullptr, false, false, runtime_.experiment().neural());
     auto result = loadResult(success);
     result.subject = pathText(success ? runtime_.path() : path);
     if (success && report_.headless)
@@ -229,6 +229,15 @@ ControlReply EngineControl::perform(const SetCamera& request) {
     } catch (const std::runtime_error& error) {
         return ControlError{error.what()};
     }
+}
+
+ControlReply EngineControl::perform(const GetNeuralMetrics&) {
+    if (!runtime_.active() || !runtime_.experiment().neural())
+        return ControlError{"No neural experiment loaded", "no_neural_model"};
+    auto& experiment = runtime_.experiment();
+    if (!experiment.metrics)
+        renderer_.draw(runtime_, nullptr, stepDelta, nullptr, nullptr, false, false, true);
+    return JsonResult{std::make_shared<nlohmann::json>(experiment.metrics.value().compact())};
 }
 
 ControlReply EngineControl::perform(const GetGpuTimings&) {

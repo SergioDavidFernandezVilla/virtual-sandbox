@@ -53,7 +53,7 @@ public:
 
     std::string name;
     ShaderLayout layout;
-    bool once;
+    bool once, training;
     bool writesSimulationState() const { return writesSimulationState_; }
     const std::vector<ResourceUse>& bindings() const { return uses_; }
     GpuImage* depthImage() const { return depthAttachment_; }

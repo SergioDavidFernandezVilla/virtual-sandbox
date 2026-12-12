@@ -8,7 +8,8 @@
 #include <vector>
 
 namespace vsb {
-enum class AssetKind { other, scene, model, texture, shader };
+enum class AssetKind { other, scene, model, texture, shader, neural };
+inline constexpr char neuralBadge[] = "MLP";
 AssetKind assetKind(const std::filesystem::path& file);
 std::filesystem::path checkedAsset(const std::filesystem::path& root, const std::filesystem::path& file);
 struct AssetEntry { std::filesystem::path relative; bool directory; };

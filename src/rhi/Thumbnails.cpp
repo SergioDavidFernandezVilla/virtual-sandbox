@@ -2,6 +2,7 @@
 #include "editor/AssetIndex.hpp"
 #include "sandbox/AssetUpload.hpp"
 #include "sandbox/GpuResources.hpp"
+#include "sandbox/NeuralModel.hpp"
 #include <imgui.h>
 #include <backends/imgui_impl_vulkan.h>
 #include <stb_image.h>
@@ -17,6 +18,24 @@ void Thumbnails::Job::decode() {
     const int n = static_cast<int>(length);
     std::vector<stbi_uc> bytes(n);
     if (!stream.seekg(0).read(reinterpret_cast<char*>(bytes.data()), n)) return;
+    if (assetKind(file) == AssetKind::neural) {
+        const auto model = validateModel(std::as_bytes(std::span(bytes)));
+        size = {96, 64};
+        pixels.resize(96 * 64 * 4);
+        const auto layers = static_cast<unsigned>(model.layers.size());
+        for (unsigned i = 0; i <= layers; ++i) {
+            const auto nodes = std::min(6u, i ? model.layers[i-1].outputs : model.inputs);
+            for (unsigned j = 0; j < nodes; ++j) {
+                const auto x = 8 + 80*i/layers, y = 32 + 5*(2*j+1) - nodes*5;
+                for (unsigned v = y-3; v <= y+3; ++v)
+                    for (unsigned u = x-3; u <= x+3; ++u) {
+                        const std::uint32_t color = 0xffdfbf83;
+                        std::memcpy(pixels.data()+4*(v*96+u), &color, 4);
+                    }
+            }
+        }
+        return;
+    }
     int w{}, h{}, channels{};
     if (!stbi_info_from_memory(bytes.data(), n, &w, &h, &channels) || w <= 0 || h <= 0 ||
         int64_t(w) * h > 16 * 1024 * 1024 || std::max(w,h) > 16384) return;

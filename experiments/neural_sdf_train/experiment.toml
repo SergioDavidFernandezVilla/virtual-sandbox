@@ -1,0 +1,101 @@
+neural_sdf = true
+
+[scene]
+name = "neural_sdf_train"
+resolution = [640, 400]
+
+[buffers]
+weights = { stride = 4, init_file = "initial.vsbnn" }
+samples = { stride = 4, count = 20480 }
+partials = { stride = 4, count = 2000 }
+moments = { stride = 4, count = 1000 }
+ranges = { stride = 4, count = 1024 }
+summary = { stride = 4, count = 8 }
+
+[resources]
+field = { format = "r32f" }
+
+[[pass]]
+name = "forward"
+type = "compute"
+shader = "forward.slang"
+training = true
+inputs = ["weights"]
+outputs = ["samples"]
+dispatch = [4,1,1]
+
+[[pass]]
+name = "backward"
+type = "compute"
+shader = "backward.slang"
+training = true
+inputs = ["weights","samples"]
+outputs = ["samples"]
+dispatch = [4,1,1]
+
+[[pass]]
+name = "reduce"
+type = "compute"
+shader = "reduce.slang"
+training = true
+inputs = ["samples"]
+outputs = ["partials"]
+dispatch = [500,4,1]
+
+[[pass]]
+name = "optimizer"
+type = "compute"
+shader = "optimizer.slang"
+training = true
+inputs = ["partials","summary","weights","moments"]
+outputs = ["weights","moments","partials"]
+dispatch = [8,1,1]
+params = { learning_rate = 0.01 }
+
+[[pass]]
+name = "advance"
+type = "compute"
+shader = "advance.slang"
+training = true
+inputs = ["samples","summary"]
+outputs = ["summary"]
+dispatch = [1,1,1]
+
+[[pass]]
+name = "evaluate"
+type = "compute"
+shader = "forward.slang"
+inputs = ["weights"]
+outputs = ["samples"]
+dispatch = [4,1,1]
+
+[[pass]]
+name = "field"
+type = "compute"
+shader = "field.slang"
+inputs = ["weights"]
+outputs = ["field"]
+
+[[pass]]
+name = "range"
+type = "compute"
+shader = "range.slang"
+inputs = ["field"]
+outputs = ["ranges"]
+dispatch = [256,1,1]
+
+[[pass]]
+name = "metrics"
+type = "compute"
+shader = "metrics.slang"
+inputs = ["samples","partials","ranges","summary"]
+outputs = ["summary"]
+dispatch = [1,1,1]
+
+[[pass]]
+name = "render"
+type = "compute"
+shader = "render.slang"
+inputs = ["field"]
+outputs = ["final"]
+params = { spacing = 0.105 }

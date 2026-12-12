@@ -91,6 +91,11 @@ PassSpec readPass(const toml::node& entry, const Manifest& manifest,
     } else {
         invalid(entry, "Expected pass type 'compute', 'graphics' or 'render_2d'");
     }
+    if (const auto* training = pass.get("training")) {
+        spec.training = boolean(*training);
+        if (spec.training && (!manifest.neuralSdf || pass.contains("once") || spec.graphics))
+            invalid(entry, "Training requires a neural compute pass without once");
+    }
     if (const auto* once = pass.get("once"))
         spec.once = boolean(*once);
     if (const auto* workgroup = pass.get("workgroup_size"))
@@ -178,6 +183,27 @@ Manifest readManifest(const std::filesystem::path& path, const SceneDocument* sc
         manifest.name = sceneDocument ? sceneDocument->name : string(field(scene, "name"));
         manifest.resolution = sceneDocument ? sceneDocument->resolution : dimensions<2>(field(scene, "resolution"));
         readResources(manifest, doc, scene);
+        if (const auto* neural = doc.get("neural_sdf")) {
+            manifest.neuralSdf = boolean(*neural);
+            if (manifest.neuralSdf) {
+                const auto check = [&](const char* key, unsigned count) {
+                    const auto it = manifest.buffers.find(key);
+                    if (it == manifest.buffers.end() || it->second.stride != 4 ||
+                        (count && (it->second.count != count || !it->second.zero)))
+                        invalid(*neural, std::string("Invalid neural buffer: ") + key);
+                };
+                check("weights", 0);
+                check("summary", 8);
+                check("moments", 1000);
+                check("samples", 256 * 80);
+                check("partials", 500 * 4);
+                check("ranges", 256 * 4);
+                const auto fieldImage = manifest.resources.find("field");
+                if (fieldImage == manifest.resources.end() || fieldImage->second.format != "r32f" ||
+                    fieldImage->second.extent || fieldImage->second.scale != 1 || fieldImage->second.pingPong)
+                    invalid(*neural, "Expected a full-resolution r32f field");
+            }
+        }
         if (const auto* environment = doc.get("pbr_environment")) {
             manifest.pbrEnvironment = boolean(*environment);
             if (manifest.pbrEnvironment && !sceneDocument)

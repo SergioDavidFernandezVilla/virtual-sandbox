@@ -114,7 +114,8 @@ ControlReply EngineControl::perform(const GetRenderGraph& request) {
             transitions += barrier.oldLayout != barrier.newLayout;
             if (barrierIndex++ < request.barrierOffset || !request.verbose || detailsFull)
                 continue;
-            auto detail = json{{"before", i ? json(label(graph.passes[graph.order[i - 1]].name)) : json("@reset")},
+            auto detail = json{{"before", i > graph.order.size() ? json("@summary_copy") :
+                i ? json(label(graph.passes[graph.order[i - 1]].name)) : json("@reset")},
                 {"resource", label(barrier.resource)}, {"side", barrier.side},
                 {"src", scope(barrier.source)}, {"dst", scope(barrier.destination)}};
             if (barrier.kind != rg::Kind::buffer)

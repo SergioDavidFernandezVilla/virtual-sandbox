@@ -1,5 +1,6 @@
 #pragma once
 #include "rhi/GpuProfiler.hpp"
+#include "rhi/NeuralReadback.hpp"
 #include "rhi/RenderGraphExecutor.hpp"
 #include "sandbox/ExperimentPass.hpp"
 #include "sandbox/SceneGpu.hpp"
@@ -26,7 +27,13 @@ public:
             return true;
         return invalidated_ || view2D != recordedView_ || !rendered_ || explicitReset_ || camera.state() != recordedCamera_ || (scene_ && scene_->needsFrame());
     }
-    void resetSimulation() { simulationFrame_ = 0; time_ = 0.0f; explicitReset_ = true; ++resetRevision_; }
+    void resetSimulation() {
+        metrics.reset();
+        simulationFrame_ = 0;
+        time_ = 0.0f;
+        explicitReset_ = true;
+        ++resetRevision_;
+    }
     std::uint64_t resetRevision() const { return resetRevision_; }
 
     std::uint64_t frame() const { return simulationFrame_; }
@@ -43,6 +50,11 @@ public:
     Camera2D view2D;
     void invalidate() { invalidated_ = true; }
     GpuProfiler profiler;
+    bool neural() const { return bool(readback_); }
+    std::optional<NeuralMetrics> metrics;
+    void collectMetrics(std::size_t slot) {
+        if (readback_) metrics = readback_->collect(slot);
+    }
 
 private:
     void refreshEnvironment();
@@ -51,6 +63,7 @@ private:
     std::shared_ptr<EnvironmentMaps> environment_;
     bool environmentPending_ = false;
     GpuResources resources_;
+    std::unique_ptr<NeuralReadback> readback_;
     rg::Graph graph_;
     rg::Planner planner_;
     RenderGraphExecutor executor_;

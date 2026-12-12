@@ -16,6 +16,9 @@ void pipelinePanel(const Experiment* experiment, PipelineStatus& status) {
     if (status.rss) ImGui::Text("RSS %.1f MiB", *status.rss / mib);
     else ImGui::TextDisabled("RSS unavailable");
     if (!experiment) return;
+    if (const auto& m = experiment->metrics)
+        ImGui::TextWrapped("Step %u   MSE %.6g   |grad| %.4g   Field [%.3f, %.3f]   NaN/Inf %u",
+                           m->step, m->loss, m->gradNorm, m->minimum, m->maximum, m->nanCount + m->infCount);
     const auto times = experiment->profiler.snapshot();
     const bool ready = times.samples && experiment->profiler.timestampsAvailable();
     if (ready)

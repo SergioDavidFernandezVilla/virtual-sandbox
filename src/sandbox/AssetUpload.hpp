@@ -1,5 +1,7 @@
 #pragma once
 #include "rhi/VulkanContext.hpp"
+#include "sandbox/NeuralModel.hpp"
+#include <optional>
 #include <filesystem>
 #include <span>
 
@@ -18,6 +20,7 @@ VkBuffer stageAsset(const VulkanContext& gpu, DeletionQueue& cleanup, std::span<
 struct BinaryBuffer {
     BinaryBuffer(const VulkanContext& gpu, AssetFile file, std::uint32_t stride);
 
+    std::optional<NeuralModel> model;
     AssetFile file;
     std::uint32_t stride;
     VkBuffer deviceBuffer = VK_NULL_HANDLE;

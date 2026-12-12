@@ -22,7 +22,7 @@ FrameRenderer::FrameRenderer(const VulkanContext& gpu, Report& report, bool wind
 }
 
 bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float delta,
-    Readback* readback, PresentFrame* present, bool cached, bool fixed) {
+    Readback* readback, PresentFrame* present, bool cached, bool fixed, bool evaluateOnly) {
     using Clock = std::chrono::steady_clock;
     renderedExperiment_ = false;
     const auto start = Clock::now();
@@ -60,7 +60,7 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
 
     const auto commands = frame.begin();
     auto& playback = sandbox.playback();
-    const bool advance = !viewport || playback.advance();
+    const bool advance = !evaluateOnly && (!viewport || playback.advance());
     const bool renderExperiment = experiment && !cached && (advance || experiment->needsFrame());
     if (renderExperiment) {
         experiment->record(slot, commands, viewport && playback.stepping() ? 1.0f / 60.0f : delta,
@@ -83,7 +83,8 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
             const auto& image = experiment->prepareSample(commands, viewport->target.name);
             present->overlay.bindViewport(slot, image, image.image == experiment->draw.image,
                                           experiment->premultipliedOutput(),
-                image.aspect == VK_IMAGE_ASPECT_DEPTH_BIT && !viewport->target.name.starts_with('@'));
+                image.aspect == VK_IMAGE_ASPECT_DEPTH_BIT && !viewport->target.name.starts_with('@'),
+                experiment->neural() && viewport->target.name == "field");
         }
         const auto destination = present->chain.images[index];
         transition(commands, destination, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -103,8 +104,10 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
     // Experiment descriptors and mapped UBOs are updated in place between frames.
     if (!present || experiment || readback)
         frame.wait();
-    if (renderExperiment)
+    if (renderExperiment) {
         experiment->profiler.collect(slot, report_);
+        experiment->collectMetrics(slot);
+    }
     renderedExperiment_ = renderExperiment;
     ++report_.frames;
     report_.totalFrameMs += std::chrono::duration<double, std::milli>(Clock::now() - start).count();

@@ -26,7 +26,7 @@ public:
     FrameRenderer(const VulkanContext& gpu, Report& report, bool window, bool mcp,
                   const TcpControlServer* listener, const TcpStatus* listenerStartupError = nullptr);
     bool draw(SandboxRuntime& sandbox, DrawImage* clearImage, float delta,
-              Readback* readback = nullptr, PresentFrame* present = nullptr, bool cached = false, bool fixed = false);
+              Readback* readback = nullptr, PresentFrame* present = nullptr, bool cached = false, bool fixed = false, bool evaluateOnly = false);
     bool renderedExperiment() const { return renderedExperiment_; }
 
 private:

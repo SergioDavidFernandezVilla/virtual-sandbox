@@ -1,4 +1,6 @@
 #include "sandbox/AssetUpload.hpp"
+#include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <fstream>
 #include <limits>
@@ -64,7 +66,19 @@ VkBuffer stageAsset(const VulkanContext& gpu, DeletionQueue& cleanup, std::span<
 
 BinaryBuffer::BinaryBuffer(const VulkanContext& gpu, AssetFile source, std::uint32_t elementStride)
     : file(std::move(source)), stride(elementStride) {
-    initialData = stageAsset(gpu, cleanup_, readAsset(file));
+    auto extension = file.path.extension().u8string();
+    std::ranges::transform(extension, extension.begin(), [](char8_t c) {
+        return static_cast<char8_t>(std::tolower(static_cast<unsigned char>(c)));
+    });
+    const bool neural = extension == u8".vsbnn";
+    if (neural && file.bytes > 32 + 8 * (16 + 4 * 129 * 128))
+        throw std::runtime_error("VSBN exceeds maximum model size");
+    const auto bytes = readAsset(file);
+    if (neural) {
+        if (stride != 4) throw std::runtime_error("VSBN requires stride 4");
+        model = validateModel(bytes);
+    }
+    initialData = stageAsset(gpu, cleanup_, bytes);
     VmaAllocationCreateInfo memory{};
     memory.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
     memory.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;

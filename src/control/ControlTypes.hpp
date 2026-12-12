@@ -30,6 +30,7 @@ struct StepAndCapture {
     std::optional<std::string> out;
     bool resetSim = false;
 };
+struct GetNeuralMetrics {};
 struct GetGpuTimings {};
 struct GetRenderGraph {
     std::uint32_t offset = 0, limit = 8, barrierOffset = 0;
@@ -48,7 +49,7 @@ struct SceneSave { std::optional<std::string> path; };
 using SceneCommand = std::variant<BatchCommand, SceneUndo, SceneRedo, SceneSave>;
 
 using ControlRequest = std::variant<LoadExperiment, ReloadExperiment, GetState, SetParams, SetCamera,
-                                    StepAndCapture, GetGpuTimings, SceneCommand, StartRenderJob, GetJob, CancelJob,
+                                    StepAndCapture, GetNeuralMetrics, GetGpuTimings, SceneCommand, StartRenderJob, GetJob, CancelJob,
                                     GetSessionMetrics, SessionContext, GetRenderGraph>;
 
 struct ControlError { std::string message; std::string code{}; std::string job{}; };

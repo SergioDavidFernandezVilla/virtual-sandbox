@@ -22,6 +22,16 @@ An experiment frame waits for the GPU before reusing descriptors and UBOs that t
 
 A 2D pass reads scene world transforms and the orthographic camera. The CPU batcher sorts by layer and Z order, packs instances in bounded pages, and emits contiguous material and texture runs. The pass flushes each page before submission and reuses it after the experiment fence. Its vertex shader expands a procedural quad. Its fragment shader samples textures or evaluates analytic SDF coverage. A sampled compute target uses the same graph barrier path as other dependencies. The pass records timestamps alongside graphics and compute. [BatchRenderer2D.cpp](../src/sandbox/BatchRenderer2D.cpp), [Render2DPass.cpp](../src/sandbox/Render2DPass.cpp), [batch_2d.frag](../src/sandbox/batch_2d.frag).
 
+### Neural SDF compute
+
+[NeuralModel](../src/sandbox/NeuralModel.cpp) validates the VSBN byte stream without Vulkan. The binary upload retains the immutable staging copy. Each neural experiment owns its mutable GPU weights, Adam moments, partial gradients and summary. Rebuilding a candidate bypasses reuse of live weights. Play keeps the Edit experiment and its standalone history separate. Stop destroys temporary bindings after GPU completion and requests the standard reset copy and zero fills. A non-advancing first frame skips all training passes.
+
+[The manifest](../experiments/neural_sdf_train/experiment.toml) declares buffer reads and writes including in-place updates. Slang differentiates squared error and SiLU with `bwd_diff`. Dense adjoints propagate through transposed weights. Four 64-lane groups per parameter reduce outer products in shared memory. Adam combines four partials in fixed order and stores the reduced gradient in the first partial slot. A separate pass advances the step once. Evaluation recomputes MSE after Adam and writes the signed field. Parallel range reduction and a single summary writer precede display. No floating-point atomics or cooperative matrices are required.
+
+The planner transitions the 32-byte summary to transfer source. [NeuralReadback](../src/rhi/NeuralReadback.cpp) copies it to the current frame slot and synchronizes host access. Collection invalidates mapped memory after the existing frame fence. The Profiler, JSONL writer and MCP use a value snapshot from the visible experiment. A query before its first frame can request evaluation without a training update. The mutation guard in EngineControl stays unchanged. The shared Slang library uses the normal compiler depfile and candidate fallback path.
+
+Run `tests/neural_smoke.py <exe>` after building the CPU tests. Its temporary fixture compares all predictions against CPU FP32 results on the device. On Windows, `tests/editor_neural.py <exe>` additionally checks playback, the R32F selector, resize, reset and transitive shader recovery. Only the test fixture reuses range fields for mismatch counts and maximum absolute error.
+
 ### Forward PBR pipeline
 
 The showcase uses dynamic rendering for a D32 directional shadow map and a
