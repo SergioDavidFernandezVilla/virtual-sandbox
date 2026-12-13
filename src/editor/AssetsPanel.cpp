@@ -1,3 +1,4 @@
+#include "editor/EditorServices.hpp"
 #include "editor/AssetsPanel.hpp"
 #include "editor/ContentBrowserPanel.hpp"
 #include "editor/SceneEditor.hpp"
@@ -11,33 +12,6 @@
 namespace vsb {
 namespace fs = std::filesystem;
 namespace {
-void assign(SceneEditor& editor, const fs::path& path, bool create) {
-    auto& doc = *editor.document;
-    // Normalize both existing bases, including Windows short names and drive casing.
-    const auto base = fs::canonical(doc.source.parent_path());
-    const auto relative = pathText(path.lexically_relative(base));
-    if (relative.empty()) throw std::invalid_argument("Cannot make a scene-relative reference");
-    const auto model = assetKind(path) == AssetKind::model;
-    auto item = create ? SceneEntity{} : doc.scene.entity(editor.selected);
-    if (model) {
-        if (!item.mesh) item.mesh.emplace();
-        item.mesh->mesh = relative;
-    } else {
-        if (!item.sprite2D) item.sprite2D.emplace().size = {64,64};
-        auto& sprite = *item.sprite2D;
-        sprite.kind = Shape2D::quad;
-        sprite.texture.clear();
-        sprite.textureFile = relative;
-    }
-    if (create) {
-        item.identity.name = pathText(path.stem());
-        editor.select(doc.commands.execute(CreateEntity{item}).front());
-    } else if (model) {
-        doc.commands.execute(SetMesh{editor.selected, MeshEdit{relative,{},{}}});
-    } else {
-        doc.commands.execute(SetSprite2D{editor.selected,item.sprite2D});
-    }
-}
 void sameLineIfFits(const char* label) {
     const auto& style = ImGui::GetStyle();
     const float end = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
@@ -53,11 +27,6 @@ struct Drag {
     SceneDocument* document;
     std::size_t index;
 };
-
-bool compatible(const Experiment& experiment, AssetKind kind) {
-    return kind == AssetKind::model || (kind == AssetKind::texture &&
-        std::ranges::any_of(experiment.graph().passes, [](const auto& p) { return p.type == "render_2d"; }));
-}
 
 void apply(SceneEditor& scene, Experiment& experiment, const fs::path& file, bool create) {
     if (!compatible(experiment,assetKind(file)) || scene.temporary || !scene.document || (!create && !scene.document->scene.contains(scene.selected))) return;

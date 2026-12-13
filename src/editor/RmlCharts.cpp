@@ -85,6 +85,8 @@ void ShellDocument::thumbnails() {
 }
 void ShellDocument::render() {
     context_->Render();
+    if (data_.hub || data_.unsaved || !form_.empty())
+        return;
     if (tab_ == "assets")
         thumbnails();
     if (tab_ == "profiler" && data_.neural)

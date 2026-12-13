@@ -217,3 +217,41 @@ input:focus { background-color: #394457; }
 #loss-sparkline { position: absolute; top: 29dp; left: 59%; right: 12dp; bottom: 9dp; background-color: #151820; color: #bad7c2; padding: 4dp; }
 scrollbarvertical { width: 9dp; background-color: #151820; }
 scrollbarvertical sliderbar { background-color: #394457; min-height: 14dp; }
+
+#workspace, #project-hub, .shade { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
+#file-menu { left: 12dp; padding: 5dp; background-color: #222732; border: 1dp #394457; }
+#file-menu button, #form-options button, #hub-results button { display: block; width: 100%; text-align: left; margin-bottom: 2dp; }
+#file-menu { width: 188dp; }
+#dirty-title { position: absolute; right: 145dp; top: 16dp; color: #98c9ff; }
+.head-actions { position: absolute; right: 6dp; top: 5dp; }
+.head-actions button, #component-actions button { font-size: 12dp; height: 25dp; margin: 1dp; padding: 3dp 6dp; overflow: hidden; }
+#project-hub { background-color: #151820; overflow: auto; }
+.hub-content { width: 920dp; margin: 4% auto 0 auto; }
+.brand { color: #86bcff; font-weight: 600; font-size: 16dp; }
+.hub-content h1 { font-size: 32dp; margin: 4dp 0 24dp 0; }
+.hub-card, .dialog { padding: 24dp; background-color: #222732; border: 1dp #383f4d; border-radius: 8dp; }
+.hub-card { display: inline-block; vertical-align: top; width: 390dp; height: 423dp; }
+.library { margin-right: 20dp; }
+.hub-card h2, .dialog h2 { font-size: 19dp; margin: 0 0 16dp 0; }
+.hub-card p, .dialog p { color: #bac2d1; margin: 12dp 0 6dp 0; }
+.hub-card input, .dialog input { display: block; width: 95%; height: 24dp; margin-bottom: 10dp; }
+#hub-results { height: 298dp; overflow: auto; margin-bottom: 14dp; }
+#hub-results button { height: 35dp; overflow: hidden; font-weight: normal; }
+#hub-templates button { margin: 2dp; }
+#template-detail { height: 44dp; }
+#hub-error, #save-error { color: #ffad99; margin: 12dp 0; }
+.primary, #hub-templates .selected { background-color: #345e95; border-color: #6997cf; }
+.primary:hover { background-color: #4578b9; }
+.shade { z-index: 12; background-color: #080c15aa; overflow: auto; }
+.dialog { width: 435dp; margin: 14% auto 0 auto; }
+.dialog button { margin-right: 6dp; }
+#form-options { max-height: 245dp; overflow: auto; margin-bottom: 12dp; }
+#form-options button { overflow: hidden; }
+#workspace.hidden, #project-hub.hidden, .shade.hidden, .dialog input.hidden, .dialog button.hidden, .tools button.hidden { display: none; }
+
+#component-actions, #mesh-actions, #form-options, .dialog, .hub-content, #hub-templates, #hub-results, .brand, #workspace, .shade { display: block; }
+#component-actions button, #mesh-actions button { font-size: 12dp; height: 25dp; margin: 1dp; padding: 3dp 6dp; }
+#models, #textures { width: 132dp; overflow: hidden; }
+#outliner-header .head-actions button { width: 40dp; }
+#btn-add-component { width: 116dp; }
+#component-actions:empty, #mesh-actions:empty { display: none; }

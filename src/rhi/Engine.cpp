@@ -50,7 +50,7 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
     std::unique_ptr<RmlEditor> rml;
     const bool protectUnsaved = window && options_.frames == 0;
     if (window && options_.ui == UiBackend::rmlui) {
-        rml = std::make_unique<RmlEditor>(window, gpu, sandbox, report_, protectUnsaved);
+        rml = std::make_unique<RmlEditor>(window, gpu, sandbox, report_, protectUnsaved, options_.configDir, project_);
         sandbox.beforeReplace([&] { rml->renderInterface().releaseViewport(); });
         if (!options_.project.empty()) {
             project_ = ProjectManager::open(options_.project);

@@ -1,6 +1,6 @@
 #pragma once
 #include "scene/SceneSerializer.hpp"
-#include <imgui.h>
+#include <memory>
 
 namespace vsb {
 struct AssetListing;
@@ -30,21 +30,7 @@ struct SceneEditor {
         }
     }
 
-    void historyShortcuts() {
-        const auto& io = ImGui::GetIO();
-        if (!ImGui::IsWindowFocused() || io.WantTextInput || io.AppFocusLost || ImGui::IsAnyItemActive() ||
-            ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Left) ||
-            ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
-            ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
-            return;
-        const bool redo = ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y);
-        const bool alternate = ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z);
-        if (redo || alternate)
-            edit([](CommandBus& bus) { bus.redo(); });
-        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z))
-            edit([](CommandBus& bus) { bus.undo(); });
-    }
-
+    void historyShortcuts();
     template<class F>
     void edit(F action) {
         try {

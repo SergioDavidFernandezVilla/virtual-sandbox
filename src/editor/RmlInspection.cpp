@@ -1,5 +1,7 @@
 #include "editor/RmlEditor.hpp"
 #include <fstream>
+#include "core/PathText.hpp"
+#include "sandbox/SandboxRuntime.hpp"
 #include <nlohmann/json.hpp>
 
 namespace vsb {
@@ -8,9 +10,9 @@ void RmlEditor::publishInspection() {
         return;
     nextInspection_ = Clock::now() + std::chrono::milliseconds(33);
     nlohmann::json elements = nlohmann::json::object();
-    auto add = [&](const char* id) {
+    auto add = [&](const char *id) {
         const auto item = document_->inspect(id);
-        const auto& r = item.bounds;
+        const auto &r = item.bounds;
         elements[id] = {{"text", item.text},
                         {"classes", item.classes},
                         {"visible", item.visible},
@@ -19,9 +21,9 @@ void RmlEditor::publishInspection() {
     };
     for (auto id : rml::inspectedIds)
         add(id);
-    for (auto& id : document_->ids())
+    for (auto &id : document_->ids())
         add(id.c_str());
-    auto& bus = scene_.history();
+    auto &bus = scene_.history();
     auto temp = inspection_;
     temp += ".tmp";
     {
@@ -30,7 +32,9 @@ void RmlEditor::publishInspection() {
                                  {"target", viewport_.target.name},
                                  {"undo", bus.undoDepth()},
                                  {"redo", bus.redoDepth()},
-                                 {"dirty", bus.dirty_since_save()},
+                                 {"dirty", runtime_.playback().active() ? editDirty_ : bus.dirty_since_save()},
+                                 {"hub", !runtime_.active()},
+                                 {"path", pathText(runtime_.path())},
                                  {"selected", scene_.selected},
                                  {"vram", viewport_.status.memory.used},
                                  {"resources", render_.counts()},

@@ -11,13 +11,14 @@
 #include <stdexcept>
 
 namespace vsb {
-RmlEditor::RmlEditor(SDL_Window* window, const VulkanContext& gpu, SandboxRuntime& runtime, Report& report,
-                     bool protectUnsaved)
-    : window_(window), runtime_(runtime), report_(report), protectUnsaved_(protectUnsaved), render_(gpu) {
-    const auto* root = SDL_getenv("VSB_RML_ASSETS");
-    if (const auto* path = SDL_getenv("VSB_RML_INSPECT"))
+RmlEditor::RmlEditor(SDL_Window *window, const VulkanContext &gpu, SandboxRuntime &runtime, Report &report,
+                     bool protectUnsaved, const std::filesystem::path &config, std::optional<Project> &project)
+    : manager_(config), project_(project), window_(window), runtime_(runtime), report_(report),
+      protectUnsaved_(protectUnsaved), render_(gpu) {
+    const auto *root = SDL_getenv("VSB_RML_ASSETS");
+    if (const auto *path = SDL_getenv("VSB_RML_INSPECT"))
         inspection_ = pathFromText(path);
-    const auto* executable = SDL_GetBasePath();
+    const auto *executable = SDL_GetBasePath();
     if (!executable)
         throw std::runtime_error(SDL_GetError());
     const auto path = pathText(pathFromText(executable) / VSB_RML_MODULE);
@@ -32,7 +33,7 @@ RmlEditor::RmlEditor(SDL_Window* window, const VulkanContext& gpu, SandboxRuntim
     } catch (...) {
         SDL_UnloadObject(module_);
         SDL_SetCursor(SDL_GetDefaultCursor());
-        for (auto* cursor : cursors_)
+        for (auto *cursor : cursors_)
             if (cursor)
                 SDL_DestroyCursor(cursor);
         throw;
@@ -43,7 +44,7 @@ RmlEditor::~RmlEditor() {
     document_->destroy();
     SDL_UnloadObject(module_);
     SDL_SetCursor(SDL_GetDefaultCursor());
-    for (auto* cursor : cursors_)
+    for (auto *cursor : cursors_)
         if (cursor)
             SDL_DestroyCursor(cursor);
 }
@@ -53,7 +54,7 @@ void RmlEditor::cursor(rml::Cursor shape) {
     constexpr std::array types{SDL_SYSTEM_CURSOR_DEFAULT, SDL_SYSTEM_CURSOR_POINTER, SDL_SYSTEM_CURSOR_TEXT,
                                SDL_SYSTEM_CURSOR_EW_RESIZE, SDL_SYSTEM_CURSOR_NS_RESIZE};
     const auto index = static_cast<std::size_t>(shape);
-    auto& cursor = cursors_.at(index);
+    auto &cursor = cursors_.at(index);
     if (!cursor)
         cursor = SDL_CreateSystemCursor(types[index]);
     if (cursor)
@@ -69,13 +70,13 @@ std::string RmlEditor::clipboard() {
     std::unique_ptr<char, decltype(&SDL_free)> text(SDL_GetClipboardText(), SDL_free);
     return text ? text.get() : "";
 }
-void RmlEditor::clipboard(const char* text) { SDL_SetClipboardText(text); }
+void RmlEditor::clipboard(const char *text) { SDL_SetClipboardText(text); }
 void RmlEditor::log(bool error, std::string_view text) {
     report_.logs.push(error ? LogLevel::error : LogLevel::warning, text);
     notice_ = text;
 }
 
-void RmlEditor::process(const SDL_Event& event) {
+void RmlEditor::process(const SDL_Event &event) {
     const auto id = SDL_GetWindowFromEvent(&event);
     if (id && id != window_)
         return;
@@ -84,8 +85,8 @@ void RmlEditor::process(const SDL_Event& event) {
         if (SDL_GetWindowSizeInPixels(window_, &width, &height) && width > 0 && height > 0)
             refreshDimensions({static_cast<unsigned>(width), static_cast<unsigned>(height)});
     }
-    const auto modifiers = event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP ?
-        event.key.mod : SDL_GetModState();
+    const auto modifiers =
+        event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP ? event.key.mod : SDL_GetModState();
     document_->process(event, modifiers);
 }
 
@@ -99,11 +100,13 @@ void RmlEditor::update() {
     syncScene();
     if (viewport_.jobBusy)
         scene_.history().cancelPreview(PreviewSource::inspector);
-    for (const auto& event : std::exchange(actions_, {})) {
-        auto& play = runtime_.playback();
+    for (const auto &event : std::exchange(actions_, {})) {
+        auto &play = runtime_.playback();
         try {
-            if (const auto* change = std::get_if<rml::Edit>(&event)) {
-                if (!viewport_.jobBusy && runtime_.active())
+            if (const auto *change = std::get_if<rml::Edit>(&event)) {
+                if (change->op == rml::Op::workflow)
+                    workflow(*change);
+                else if (!leave_.pending && !viewport_.jobBusy && runtime_.active())
                     apply(*change);
                 continue;
             }
@@ -113,18 +116,16 @@ void RmlEditor::update() {
                     scene_.selected = runtime_.stop().selection;
                     syncScene();
                 }
-                const auto* scene = runtime_.scene();
-                if (protectUnsaved_ && scene && scene->commands.dirty_since_save())
-                    throw std::logic_error("Save the scene through MCP before exiting.");
-                exiting_ = true;
-                return;
+                workflow({rml::Op::workflow, "file-exit"});
+                continue;
             }
-            if (viewport_.jobBusy || !runtime_.active())
+            if (leave_.pending || viewport_.jobBusy || !runtime_.active())
                 continue;
             switch (value) {
             case rml::Action::play:
                 if (play.mode() == Playback::edit) {
-                    scene_.history().cancelPreview();
+                    scene_.history().finishPreview(PreviewSource::inspector);
+                    editDirty_ = scene_.history().dirty_since_save();
                     runtime_.play(scene_.selected, false);
                     syncScene();
                 } else
@@ -145,7 +146,7 @@ void RmlEditor::update() {
             default:
                 break;
             }
-        } catch (const std::exception& error) {
+        } catch (const std::exception &error) {
             syncScene();
             scene_.history().cancelPreview();
             log(true, error.what());
@@ -160,7 +161,7 @@ void RmlEditor::select(std::string_view target) {
 void RmlEditor::camera(rml::Point delta, bool pan, float wheel) {
     if (!runtime_.active() || viewport_.jobBusy)
         return;
-    auto& camera = runtime_.experiment().camera;
+    auto &camera = runtime_.experiment().camera;
     if (pan)
         camera.pan(delta.x, delta.y);
     else if (delta.x || delta.y)
@@ -193,35 +194,36 @@ void RmlEditor::updateViewportSize() {
         requested_ = false;
         viewport_.resize.reset();
     }
-    if (!requested_ && !document_->resizing() && !viewport_.jobBusy &&
+    if (!requested_ && !leave_.pending && !document_->resizing() && !viewport_.jobBusy &&
         Clock::now() - changed_ >= std::chrono::milliseconds(150)) {
         viewport_.resize = candidate_;
         requested_ = true;
     }
 }
 
-void RmlEditor::begin(std::size_t slot, VkExtent2D extent, const TcpStatus* listener, bool mcp, float delta,
-                      rml::UiTimings* timings) {
+void RmlEditor::begin(std::size_t slot, VkExtent2D extent, const TcpStatus *listener, bool mcp, float delta,
+                      rml::UiTimings *timings) {
     frameDelta_ = frameDelta_ > 0 ? frameDelta_ * 0.9f + delta * 0.1f : delta;
     render_.begin(slot);
     refreshDimensions(extent);
     const auto playback = runtime_.playback().mode();
     viewport_.mode = playback;
-    const auto mode = playback == Playback::edit ? rml::Mode::edit :
-                      playback == Playback::play ? rml::Mode::play : rml::Mode::paused;
+    const auto mode = playback == Playback::edit   ? rml::Mode::edit
+                      : playback == Playback::play ? rml::Mode::play
+                                                   : rml::Mode::paused;
     std::string resolution = "--", gpu = "--", name = "No experiment", detail;
     rml::Size image;
     if (runtime_.active()) {
-        auto& experiment = runtime_.experiment();
+        auto &experiment = runtime_.experiment();
         viewport_.target.refresh(experiment.graph());
-        const auto& target = experiment.target(viewport_.target.name);
-        const auto size = target.inspectable && target.layout != VK_IMAGE_LAYOUT_UNDEFINED ?
-            target.extent : experiment.draw.extent;
+        const auto &target = experiment.target(viewport_.target.name);
+        const auto size =
+            target.inspectable && target.layout != VK_IMAGE_LAYOUT_UNDEFINED ? target.extent : experiment.draw.extent;
         image = {static_cast<int>(size.width), static_cast<int>(size.height)};
         resolution = std::format("{} × {}", experiment.draw.extent.width, experiment.draw.extent.height);
         if (experiment.profiler.timestampsAvailable())
             gpu = std::format("{:.2f}", experiment.profiler.last().total);
-        if (const auto* scene = runtime_.scene()) {
+        if (const auto *scene = runtime_.scene()) {
             name = scene->name;
         } else {
             name = report_.experiment;
@@ -230,7 +232,7 @@ void RmlEditor::begin(std::size_t slot, VkExtent2D extent, const TcpStatus* list
         detail = runtime_.issue()->diagnostic.message;
     }
     constexpr std::uint64_t mib = 1024ull * 1024;
-    const auto& metrics = viewport_.status;
+    const auto &metrics = viewport_.status;
     const auto ram = metrics.rss ? std::to_string(*metrics.rss / mib) : "--";
     const auto vram = metrics.memory.available ? std::to_string(metrics.memory.used / mib) : "--";
     const auto connection = listener ? (!listener->error.empty() ? "error"
@@ -240,6 +242,12 @@ void RmlEditor::begin(std::size_t slot, VkExtent2D extent, const TcpStatus* list
                                      : "off";
     auto start = timings ? Clock::now() : Clock::time_point{};
     auto data = panels(listener, mcp);
+    files(data);
+    if (data.dirty)
+        name += " *";
+    auto title = std::string(data.dirty ? "virtualSandbox *" : "virtualSandbox");
+    if (title_ != title)
+        SDL_SetWindowTitle(window_, (title_ = title).c_str());
     if (timings)
         timings->panels = rml::UiTimings::elapsed(start);
     data.status = {resolution, std::format("{:.0f} FPS", frameDelta_ > 0 ? 1.f / frameDelta_ : 0.f), gpu + " ms GPU",
@@ -258,4 +266,4 @@ void RmlEditor::begin(std::size_t slot, VkExtent2D extent, const TcpStatus* list
         timings->geometry = rml::UiTimings::elapsed(start);
     publishInspection();
 }
-}
+} // namespace vsb

@@ -33,7 +33,15 @@ struct Message {
     int level;
     std::string text;
 };
+struct Choice {
+    std::string menu, id, title, argument;
+};
 struct Panels {
+    bool hub{}, dirty{}, unsaved{};
+    std::vector<Asset> catalog, components;
+    std::vector<Choice> choices;
+    std::string assetAction, entityName;
+
     uint64_t generation{}, listing{}, step{};
     bool scene{}, locked{}, neural{};
     double loss{};
@@ -46,12 +54,13 @@ struct Panels {
     std::vector<std::pair<std::string, double>> passes;
     double total{};
 };
-enum class Op { select, visible, create, remove, undo, redo, preview, finish, cancel, reset, asset, open };
+enum class Op { select, visible, create, remove, undo, redo, preview, finish, cancel, reset, asset, open, workflow };
 struct Edit {
     Op op;
     std::string id{};
     Values value{};
     uint64_t generation{}, listing{};
+    std::string argument{}, extra{};
 };
 inline bool matches(std::string text, std::string query) {
     auto lower = [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); };

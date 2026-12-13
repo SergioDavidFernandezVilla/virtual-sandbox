@@ -100,7 +100,7 @@ target_link_libraries(vsb_experiment PUBLIC vsb_watcher vsb_manifest volk::volk 
     vk-bootstrap::vk-bootstrap vsb_png vsb_stb_image vsb_reflect fastgltf::fastgltf nlohmann_json::nlohmann_json)
 
 add_library(vsb_rml_document STATIC
-    src/editor/RmlPanels.cpp src/editor/RmlInspector.cpp src/editor/RmlGestures.cpp src/editor/RmlCharts.cpp
+    src/editor/RmlForms.cpp src/editor/RmlPanels.cpp src/editor/RmlInspector.cpp src/editor/RmlGestures.cpp src/editor/RmlCharts.cpp
     src/editor/RmlDocument.cpp src/editor/RmlInput.cpp src/editor/RmlInterfaces.cpp)
 set_target_properties(vsb_rml_document PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(vsb_rml_document PUBLIC src)
@@ -119,6 +119,7 @@ add_executable(virtualSandbox
     src/editor/ViewportGizmo.cpp src/editor/ConsolePanel.cpp
     src/rhi/Swapchain.cpp src/rhi/Engine.cpp src/rhi/Thumbnails.cpp src/rhi/ImGuiLayer.cpp src/rhi/ViewportComposite.cpp src/sandbox/CameraControls.cpp
     src/rhi/FrameRenderer.cpp src/rhi/EngineControl.cpp src/rhi/EngineJobs.cpp src/rhi/EngineGraph.cpp
+    src/editor/EditorServices.cpp src/editor/RmlFiles.cpp src/editor/RmlOperations.cpp
     src/editor/RmlBindings.cpp src/editor/RmlWorkspace.cpp src/editor/RmlEditor.cpp src/editor/RmlInspection.cpp
     src/rhi/EditorWindow.cpp src/rhi/RmlVulkanRenderInterface.cpp src/rhi/RmlVulkanResources.cpp
     src/control/McpServer.cpp src/control/StdioTransport.cpp src/control/LocalSocket.cpp
@@ -151,6 +152,12 @@ if(BUILD_TESTING)
     foreach(case gesture colors assets)
         add_test(NAME virtualSandbox_rml_${case} COMMAND virtualSandbox_rml_controls_tests ${case})
     endforeach()
+    add_executable(virtualSandbox_workflow_tests tests/workflow_tests.cpp)
+    target_link_libraries(virtualSandbox_workflow_tests PRIVATE vsb_scene vsb_project)
+    foreach(case leave hub hierarchy)
+        add_test(NAME virtualSandbox_workflow_${case} COMMAND virtualSandbox_workflow_tests ${case})
+    endforeach()
+    add_test(NAME virtualSandbox_workflow_dom COMMAND virtualSandbox_rml_tests workflow "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/rml")
     add_executable(virtualSandbox_rml_tests tests/rml_tests.cpp)
     target_link_libraries(virtualSandbox_rml_tests PRIVATE vsb_rml_document)
     add_test(NAME virtualSandbox_rml_layout COMMAND virtualSandbox_rml_tests layout)

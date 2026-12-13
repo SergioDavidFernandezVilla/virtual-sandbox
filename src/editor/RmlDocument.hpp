@@ -8,6 +8,7 @@
 #include <map>
 #include <set>
 #include <deque>
+#include <unordered_map>
 
 namespace vsb::rml {
 std::string safe(std::string_view);
@@ -34,7 +35,12 @@ public:
 private:
     enum class Split { none, left, right, bottom };
     bool reload();
-    Rml::Element* element(const char* id) const { return document_->GetElementById(id); }
+    // Only permanent document nodes live in this cache. Row markup can change at any time.
+    std::unordered_map<std::string_view, Rml::Element*> mounted_;
+    Rml::Element* element(const char* id) const {
+        auto it = mounted_.find(id);
+        return it == mounted_.end() ? document_->GetElementById(id) : it->second;
+    }
     void applyLayout();
     void fit(Size image);
     void move(Point position, int modifiers);
@@ -59,12 +65,20 @@ private:
     void thumbnails();
     void markup(const char*, std::string&, const std::string&);
     Rml::Element* get(const std::string& id) const { return element(id.c_str()); }
+    void forms(const Model&);
+    void formClick(const std::string&);
+    bool formKey(SDL_Keycode, int);
+    void submit(std::string, std::string = {}, std::string = {});
+    std::string form_, optionsHtml_, catalogHtml_, componentsHtml_, meshHtml_, templatesHtml_;
+    std::map<std::string, Asset> formLinks_;
+    size_t templateIndex_ = 4;
     Panels data_;
     std::string tab_ = "assets", schema_, treeMarkup_, pathMarkup_, assetsMarkup_, bars_, active_, input_;
     std::map<std::string, Edit> links_;
     std::map<std::string, std::string> groups_;
     std::vector<std::string> ids_, listIds_, previews_;
     bool listsDirty_ = true;
+    double nextMeterUpdate_ = 0;
     std::string treeFilter_, assetFilter_, logFilter_;
     std::array<bool, 3> previousLevels_{};
     std::set<std::string> folded_{"Camera"}, expanded_, hsv_, collapsed_;

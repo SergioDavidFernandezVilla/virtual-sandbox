@@ -34,6 +34,11 @@ void ShellDocument::refresh(const Model& model) {
         return;
     }
     auto& p = *model.panels;
+    if (p.hub) {
+        data_ = p;
+        ids_.clear();
+        return;
+    }
     if (data_.generation != p.generation || data_.selection != p.selection || p.locked != data_.locked) {
         cancel();
         gains_.clear();
@@ -54,9 +59,16 @@ void ShellDocument::refresh(const Model& model) {
     auto* view = element("view-target");
     element("view-wrap")->SetClass("hot", view->IsPseudoClassSet("hover") || view->IsPseudoClassSet("focus"));
     text(*element("status-message"), model.notice.empty() ? model.name : model.notice);
-    int i = 0;
-    for (auto id : {"status-resolution", "status-fps", "status-gpu", "status-memory", "status-mcp"})
-        text(*element(id), p.status[i++]);
+    text(*element("status-resolution"), p.status[0]);
+    text(*element("status-memory"), p.status[3]);
+    text(*element("status-mcp"), p.status[4]);
+    // Keep the status meters readable without invalidating text layout on every frame.
+    // Timing samples and the profiler continue to advance at the render rate.
+    if (listsDirty_ || host_.elapsed() >= nextMeterUpdate_) {
+        text(*element("status-fps"), p.status[1]);
+        text(*element("status-gpu"), p.status[2]);
+        nextMeterUpdate_ = host_.elapsed() + .25;
+    }
     for (auto name : {"assets", "console", "shader-errors", "profiler", "mcp"}) {
         get(std::string("tab-") + name)->SetClass("selected", tab_ == name);
         element(name)->SetClass("hidden", tab_ != name);
@@ -101,7 +113,7 @@ void ShellDocument::lists() {
         auto id = safe(row.id);
         int level = depth[row.id] = row.parent.empty() ? 0 : depth[row.parent] + 1;
         tree += std::format("<div class='tree{}' style='padding-left: {}dp;'>",
-                            p.selection == row.id ? " selected" : "", level * 10);
+                            p.selection == row.id ? " selected" : "", level * 15 + (parents.contains(row.id) ? 0 : 22));
         if (parents.contains(row.id)) {
             bool closed = collapsed_.contains(row.id) && query.empty();
             if (closed)

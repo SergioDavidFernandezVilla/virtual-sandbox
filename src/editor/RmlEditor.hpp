@@ -1,6 +1,8 @@
 #pragma once
 
 #include "editor/EditorActions.hpp"
+#include "editor/ProjectManager.hpp"
+#include "editor/LeaveGuard.hpp"
 #include "rhi/RmlVulkanRenderInterface.hpp"
 #include <chrono>
 #include "editor/SceneEditor.hpp"
@@ -16,36 +18,58 @@ struct Report;
 struct TcpStatus;
 
 class RmlEditor final : private rml::SystemHost {
-public:
-    RmlEditor(SDL_Window* window, const VulkanContext& gpu, SandboxRuntime& runtime, Report& report,
-              bool protectUnsaved);
+  public:
+    RmlEditor(SDL_Window *window, const VulkanContext &gpu, SandboxRuntime &runtime, Report &report,
+              bool protectUnsaved, const std::filesystem::path &, std::optional<Project> &);
     ~RmlEditor();
     void projectRoot(std::filesystem::path root) { scene_.projectRoot = std::move(root); }
-    void process(const SDL_Event& event);
+    void process(const SDL_Event &event);
     void update();
     void requestClose() { action(rml::Action::exit); }
     void suspendViewport();
     bool exiting() const { return exiting_; }
-    ViewportState& viewport() { return viewport_; }
-    RmlVulkanRenderInterface& renderInterface() { return render_; }
-    void begin(std::size_t slot, VkExtent2D extent, const TcpStatus* status, bool mcp, float delta, rml::UiTimings* timings = nullptr);
+    ViewportState &viewport() { return viewport_; }
+    RmlVulkanRenderInterface &renderInterface() { return render_; }
+    void begin(std::size_t slot, VkExtent2D extent, const TcpStatus *status, bool mcp, float delta,
+               rml::UiTimings *timings = nullptr);
 
-private:
+  private:
     using Clock = std::chrono::steady_clock;
-    rml::RenderHost& renderer() override { return render_; }
+    rml::RenderHost &renderer() override { return render_; }
     double elapsed() const override;
     void cursor(rml::Cursor shape) override;
     void textInput(bool active) override;
     std::string clipboard() override;
-    void clipboard(const char* text) override;
+    void clipboard(const char *text) override;
     void log(bool error, std::string_view text) override;
     void action(rml::Action value) override { actions_.emplace_back(value); }
     void edit(rml::Edit value) override { actions_.emplace_back(std::move(value)); }
-    void apply(const rml::Edit&);
+    void apply(const rml::Edit &);
     void syncScene();
-    std::vector<rml::Field> bindings(const rml::Edit* change = nullptr);
-    rml::Panels panels(const TcpStatus*, bool);
-    rml::Handle thumbnail(std::string_view, float&) override;
+    std::vector<rml::Field> bindings(const rml::Edit *change = nullptr);
+    rml::Panels panels(const TcpStatus *, bool);
+    rml::Handle thumbnail(std::string_view, float &) override;
+    ProjectManager manager_;
+    std::optional<Project> &project_;
+    LeaveGuard leave_;
+    bool editDirty_ = false, catalogReady_ = false;
+    std::vector<rml::Asset> catalog_;
+    std::string title_;
+    struct OptionsKey {
+        std::uint64_t generation, listing;
+        std::size_t revision;
+        std::string selection;
+        bool operator==(const OptionsKey &) const = default;
+    };
+    std::optional<OptionsKey> optionsKey_;
+    std::vector<rml::Choice> choices_;
+    std::vector<rml::Asset> components_;
+    std::string entityName_;
+    void workflow(const rml::Edit &);
+    void replace(const rml::Edit &);
+    void operations(rml::Panels &);
+    void operation(const rml::Edit &);
+    void files(rml::Panels &);
     SceneEditor scene_;
     AssetIndex index_;
     std::filesystem::path folder_, asset_, path_;
@@ -56,14 +80,14 @@ private:
     void publishInspection();
     void updateViewportSize();
 
-    SDL_Window* window_;
-    SandboxRuntime& runtime_;
-    Report& report_;
+    SDL_Window *window_;
+    SandboxRuntime &runtime_;
+    Report &report_;
     bool protectUnsaved_, exiting_ = false;
     RmlVulkanRenderInterface render_;
-    SDL_SharedObject* module_ = nullptr;
-    rml::Document* document_ = nullptr;
-    std::array<SDL_Cursor*, 5> cursors_{};
+    SDL_SharedObject *module_ = nullptr;
+    rml::Document *document_ = nullptr;
+    std::array<SDL_Cursor *, 5> cursors_{};
     ViewportState viewport_;
     std::vector<std::variant<rml::Action, rml::Edit>> actions_;
     std::filesystem::path inspection_;

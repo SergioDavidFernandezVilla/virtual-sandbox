@@ -1,3 +1,4 @@
+#include "editor/EditorServices.hpp"
 #include "editor/ProjectHubPanel.hpp"
 #include "scene/SceneSerializer.hpp"
 #include "core/PathText.hpp"
@@ -62,25 +63,7 @@ void ProjectHubPanel::enter(const ProjectManager& manager, Focus focus) {
         recent_.clear();
         error_ = error.what();
     }
-    standalone_.clear();
-    std::error_code error;
-    auto root = pathFromText(VSB_EXPERIMENTS_DIR);
-    if (!fs::is_directory(root, error))
-        root = fs::current_path() / "experiments";
-    fs::directory_iterator it(root, error), end;
-    for (; it != end && !error; it.increment(error)) {
-        std::error_code typeError;
-        if (!it->is_directory(typeError))
-            continue;
-        fs::directory_iterator candidate(it->path(), typeError);
-        for (; candidate != end && !typeError; candidate.increment(typeError)) {
-            const auto& path = candidate->path();
-            if ((path.filename() == "experiment.toml" ||
-                (path.filename() != "project.vsb.toml" && isScenePath(path))) && candidate->is_regular_file(typeError))
-                standalone_.push_back(path);
-        }
-    }
-    std::ranges::sort(standalone_);
+    standalone_ = experiments();
 }
 
 void ProjectHubPanel::showError(std::string message, std::optional<EditorAction> retry) {
