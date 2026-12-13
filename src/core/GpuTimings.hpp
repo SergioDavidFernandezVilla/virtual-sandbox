@@ -29,6 +29,7 @@ struct TimingSample {
 class TimingHistory {
 public:
     void push(TimingSample sample);
+    double lastTotal() const { return history_.empty() ? 0 : history_.back().total; }
     GpuTimingSnapshot snapshot(const std::vector<std::string>& names) const;
     GpuFrameTime last(const std::vector<std::string>& names) const;
 private:

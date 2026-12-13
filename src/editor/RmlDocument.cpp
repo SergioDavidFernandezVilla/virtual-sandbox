@@ -186,7 +186,12 @@ void ShellDocument::update(const Model& model) {
         reload();
     text(*element("experiment-name"), model.name);
     text(*element("experiment-detail"), model.detail);
+    auto* timings = model.timings;
+    using Clock = UiTimings::Clock;
+    auto start = timings ? Clock::now() : Clock::time_point{};
     refresh(model);
+    if (timings)
+        timings->refresh = UiTimings::elapsed(start);
     text(*element("ui-notice"), model.notice);
     auto& mode = *element("playback-status");
     constexpr std::array labels{"Edit", "Play", "Paused"};
@@ -207,14 +212,38 @@ void ShellDocument::update(const Model& model) {
     }
     if (targets->GetValue() != model.target)
         targets->SetValue(Rml::String(model.target));
+    if (timings)
+        start = Clock::now();
     const bool layoutChanged = layoutDirty_;
     if (layoutChanged)
         applyLayout();
+    if (timings) {
+        timings->layout = UiTimings::elapsed(start);
+        start = Clock::now();
+    }
     context_->Update();
+    if (timings) {
+        timings->update = UiTimings::elapsed(start);
+        ++timings->updates;
+    }
     if (layoutChanged || model.image.width != imageSize_.width || model.image.height != imageSize_.height ||
         !element("viewport-image")->IsVisible()) {
+        if (timings) {
+            const bool resized = model.image.width != imageSize_.width || model.image.height != imageSize_.height;
+            timings->fitReasons = (layoutChanged ? 1u : 0u) | (resized ? 2u : 0u) |
+                                  (!element("viewport-image")->IsVisible() ? 4u : 0u);
+            start = Clock::now();
+        }
         fit(model.image);
+        if (timings) {
+            timings->layout += UiTimings::elapsed(start);
+            start = Clock::now();
+        }
         context_->Update();
+        if (timings) {
+            timings->second = UiTimings::elapsed(start);
+            ++timings->updates;
+        }
     }
 }
 

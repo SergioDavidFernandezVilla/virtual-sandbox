@@ -30,6 +30,7 @@ Swapchain::Swapchain(const VulkanContext& gpu, VkExtent2D requested) : gpu_(gpu)
 
 
     extent = chain.extent;
+    presentMode = chain.present_mode;
     format = chain.image_format;
     auto chainImages = chain.get_images();
     if (!chainImages)

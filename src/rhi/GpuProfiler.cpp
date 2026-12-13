@@ -57,6 +57,16 @@ void GpuProfiler::endPass(std::size_t frameSlot, VkCommandBuffer commands) {
     }
 }
 
+double GpuProfiler::singlePassMs(std::size_t frameSlot) const {
+    const auto& slot = slots_[frameSlot];
+    if (!slot.pool || slot.passes.size() != 1)
+        throw std::runtime_error("Expected a single GPU timing interval");
+    std::uint64_t ticks[2]{};
+    VK_CHECK(vkGetQueryPoolResults(gpu_.device, slot.pool, 0, 2, sizeof(ticks), ticks,
+                                   sizeof(ticks[0]), VK_QUERY_RESULT_64_BIT));
+    return static_cast<double>((ticks[1] - ticks[0]) & mask_) * tickMs_;
+}
+
 void GpuProfiler::collect(std::size_t frameSlot, Report& report) {
     const auto& slot = slots_[frameSlot];
     TimingSample sample{0, std::vector<double>(names_.size()), std::vector<bool>(names_.size())};

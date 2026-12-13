@@ -1,4 +1,5 @@
 #include "rhi/FrameRenderer.hpp"
+#include "rhi/FrameBenchmark.hpp"
 #include "control/TcpBridge.hpp"
 #include "core/Report.hpp"
 #include "editor/EditorApp.hpp"
@@ -29,12 +30,23 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
     const auto start = Clock::now();
     const auto slot = static_cast<std::size_t>(report_.frames % frames_.size());
     auto& frame = *frames_[slot];
+    auto* sample = benchmark && sandbox.active() ? &benchmark->current : nullptr;
+    auto mark = start;
     frame.wait();
+    if (sample)
+        sample->slot = rml::UiTimings::elapsed(start);
 
     std::uint32_t index = 0;
     VkSemaphore finished = VK_NULL_HANDLE;
     if (present) {
+        if (sample)
+            mark = Clock::now();
         const auto result = present->chain.acquire(frame.acquired, index);
+        if (sample) {
+            sample->acquire = rml::UiTimings::elapsed(mark);
+            sample->window = present->chain.extent;
+            sample->mode = present->chain.presentMode;
+        }
         if (result == VK_ERROR_OUT_OF_DATE_KHR) {
             present->rebuild = true;
             return false;
@@ -53,7 +65,8 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
         const auto status = listener_ ? std::optional(listener_->status()) : std::nullopt;
         const auto* mcpStatus = status ? &*status : listenerStartupError_;
         if (present->rml) {
-            present->rml->begin(slot, present->chain.extent, mcpStatus, mcp_, delta);
+            present->rml->begin(slot, present->chain.extent, mcpStatus, mcp_, delta,
+                                sample ? &sample->ui : nullptr);
             viewport = &present->rml->viewport();
         } else {
             auto& overlay = *present->overlay;
@@ -66,6 +79,10 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
     }
 
     const auto commands = frame.begin();
+    if (sample) {
+        benchmark->span.begin(slot, commands);
+        benchmark->span.beginPass(slot, commands, 0);
+    }
     auto& playback = sandbox.playback();
     const bool advance = !evaluateOnly && (!viewport || playback.advance());
     const bool renderExperiment = experiment && !cached && (advance || experiment->needsFrame());
@@ -99,16 +116,30 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
         }
         const auto destination = present->chain.images[index];
         transition(commands, destination, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        if (sample)
+            mark = Clock::now();
         if (present->rml)
             present->rml->renderInterface().render(commands, present->chain.views[index], present->chain.extent);
         else
             present->overlay->render(commands, present->chain.views[index], present->chain.extent);
+        if (sample)
+            sample->record = rml::UiTimings::elapsed(mark);
         transition(commands, destination, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     }
 
+    if (sample) {
+        benchmark->span.endPass(slot, commands);
+        mark = Clock::now();
+    }
     frame.submit(finished);
+    if (sample) {
+        sample->submit = rml::UiTimings::elapsed(mark);
+        mark = Clock::now();
+    }
     if (present) {
         const auto result = present->chain.present(index);
+        if (sample)
+            sample->present = rml::UiTimings::elapsed(mark);
         if (needsRebuild(result))
             present->rebuild = true;
         else
@@ -116,11 +147,25 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
     }
 
     // Experiment descriptors and mapped UBOs are updated in place between frames.
+    if (sample)
+        mark = Clock::now();
     if (!present || experiment || readback)
         frame.wait();
+    if (sample) {
+        sample->wait = rml::UiTimings::elapsed(mark);
+        sample->gpu = benchmark->span.singlePassMs(slot);
+    }
     if (renderExperiment) {
         experiment->profiler.collect(slot, report_);
         experiment->collectMetrics(slot);
+    }
+    if (sample) {
+        sample->executed = renderExperiment;
+        sample->graph = renderExperiment ? experiment->profiler.lastTotal() : 0;
+        sample->image = experiment->draw.extent;
+        sample->play = playback.active();
+        sample->step = experiment->metrics ? experiment->metrics->step : 0;
+        sample->draw = rml::UiTimings::elapsed(start);
     }
     renderedExperiment_ = renderExperiment;
     ++report_.frames;

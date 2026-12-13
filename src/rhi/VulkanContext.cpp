@@ -83,7 +83,7 @@ VulkanContext::VulkanContext(SDL_Window* window, Report& report) {
 
     auto selected = require(selector.select(vkb::DeviceSelectionMode::only_fully_suitable),
                                   "Select Vulkan 1.3 device");
-    if (window || report.telemetry)
+    if (window || report.telemetry || SDL_getenv("VSB_FRAME_CSV"))
         memoryBudgetSupported_ = selected.enable_extension_if_present(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     physical = selected.physical_device;
     cooperativeMatrix = selected.is_extension_present("VK_KHR_cooperative_matrix");

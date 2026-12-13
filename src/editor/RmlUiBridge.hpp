@@ -2,6 +2,7 @@
 
 #include "editor/RmlControls.hpp"
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -99,6 +100,16 @@ enum class Mode { edit, play, paused };
 enum class Action { play, pause, step, stop, exit };
 enum class Cursor { arrow, pointer, text, horizontal, vertical };
 
+struct UiTimings {
+    using Clock = std::chrono::steady_clock;
+    double panels = 0, refresh = 0, layout = 0, update = 0, second = 0, geometry = 0;
+    unsigned updates = 0, fitReasons = 0;
+
+    static double elapsed(Clock::time_point start) {
+        return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+    }
+};
+
 struct Model {
     std::string_view name, detail, notice, target;
     std::span<const std::string> targets;
@@ -106,6 +117,7 @@ struct Model {
     Mode mode = Mode::edit;
     bool busy = false;
     const Panels* panels = nullptr;
+    UiTimings* timings = nullptr;
 };
 
 class RenderHost {

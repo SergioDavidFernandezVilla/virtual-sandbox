@@ -15,6 +15,7 @@ struct DrawImage;
 struct Report;
 struct TcpStatus;
 
+struct FrameBenchmark;
 struct PresentFrame {
     Swapchain& chain;
     bool& rebuild;
@@ -29,6 +30,7 @@ public:
                   const TcpControlServer* listener, const TcpStatus* listenerStartupError = nullptr);
     bool draw(SandboxRuntime& sandbox, DrawImage* clearImage, float delta,
               Readback* readback = nullptr, PresentFrame* present = nullptr, bool cached = false, bool fixed = false, bool evaluateOnly = false);
+    FrameBenchmark* benchmark = nullptr;
     bool renderedExperiment() const { return renderedExperiment_; }
 
 private:

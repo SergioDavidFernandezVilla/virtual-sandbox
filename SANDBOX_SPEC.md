@@ -288,7 +288,7 @@ layout(std140, set = 0, binding = 0) uniform Camera {
 
 ## Editor projects
 
-Run without arguments to open the Project Hub. Use `--project <dir>` to open a project directly, or `--run <toml>` to edit a standalone experiment. The CLI can create a project without opening the editor.
+With the default `--ui=imgui`, run without arguments to open the Project Hub. Use `--project <dir>` to open a project directly, or `--run <toml>` to edit a standalone experiment. The CLI can create a project without opening the editor.
 
 ```powershell
 ./build/debug/virtualSandbox.exe --create-project build/demo --name "My Project" --template sdf_lab
@@ -302,17 +302,38 @@ engine_version = "0.6.0"
 default_experiment = "experiments/main/experiment.toml"
 ```
 
-Save this TOML as `project.vsb.toml` at the project root. Use a project-relative path for the default experiment. The `blank_compute`, `sdf_lab`, `gpu_sim`, and `scene_3d` templates include a self-contained experiment under `experiments/main/`. Store project assets in `assets/textures/`, `assets/meshes/`, or `assets/models/`. The editor saves captures under `captures/` and its docking layout in `.vsb/layout.ini`.
+Save this TOML as `project.vsb.toml` at the project root. Use a project-relative path for the default experiment. The `blank_compute`, `sdf_lab`, `gpu_sim`, and `scene_3d` templates include a self-contained experiment under `experiments/main/`. Store project assets in `assets/textures/`, `assets/meshes/`, or `assets/models/`. The ImGui editor saves captures under `captures/` and its docking layout in `.vsb/layout.ini`.
 
 Recent projects and `standalone_layout.ini` are stored in the SDL preference directory. `--config-dir <dir>` overrides it. Standalone captures go to `captures/` inside that directory. Resizing the viewport rebuilds resources and resets simulation state while preserving the camera and compatible parameters.
 
+### Backend capabilities
+
+| Capability | `--ui=imgui` (default) | `--ui=rmlui` (experimental) | `--headless` |
+|---|---|---|---|
+| Startup | Project Hub, `--run`, `--project` | Open directly with `--run` or `--project` | CLI render or MCP session |
+| Window and presentation | SDL3, ImGui, Vulkan | SDL3, dynamic `vsb_rmlui` module, Vulkan | No SDL video, surface, swapchain or RmlUi module |
+| Workspace | Docking and saved layout | Split panels, reloadable RML/RCSS, optional DOM inspection | None |
+| Scene editing | Outliner, Inspector, undo/redo | Outliner, Inspector, reusable fields and undoable gestures | MCP `scene_command` |
+| Save a scene | Editor or MCP | MCP only | MCP |
+| Viewport | Target selection, navigation, picking, guides and gizmos | Target selection and camera navigation | Final image readback |
+| Playback | Play, Pause, Step, Stop | Play, Pause, Step, Stop | Advance using frames or jobs |
+| Assets | Grid/list, assignment, instantiation and file operations | Browse, filter, preview thumbnails and open supported assets | Manifest resources and MCP metadata |
+| Diagnostics | Console, shader errors, profiler and MCP job controls | Console, shader errors, GPU bars, neural loss chart and MCP status | Reports, MCP and optional telemetry |
+| Native MCP and captures | 15 tools, DrawImage | 15 tools, DrawImage | 15 tools, DrawImage and CLI PNG |
+
+Headless takes precedence over either UI selector. RmlUi loads its module only for an interactive window. The RmlUi Project Hub, in-editor scene saving and native Vulkan 3D guides and gizmos remain outside the Phase 5B feature set. Scene persistence via MCP uses `scene_command` with a single `save` operation in Edit. Play and Paused restrict mutation.
+
 ### Workspace tools
+
+The following controls describe the ImGui workspace.
 
 - **View → Assets** indexes the active project, or the experiment directory in standalone mode. Enter a filename or extension, open a scene, or select a model or texture and choose **Assign** or **Instantiate**. Assigning a texture uses a quad in a scene with a 2D pass. Opening a scene uses the existing unsaved-changes prompt.
 - The viewport **View** selector lists produced images in graph order. Narrow layouts move it to **...**. Intermediate views use opaque RGB for RGBA8, positive `x/(1+x)` for RGBA16F and grayscale clamped to [0,1] for R32F and reverse-Z depth. Guides and picking belong to `final`. A missing target falls back to `final`. PNG captures always read `final`.
 - In **Console & Profiler**, **Pipeline & Profiler** shows current pass timings, the last 30 rendered frames' mean GPU time, memory budget when available and resident process memory. **MCP** shows connection status, engine-session calls, estimated input/output tokens and progress for the current asynchronous render job. **Cancel** uses the same job ID and cancellation path as `cancel_job`. JSONL remains opt-in.
 
 ## Headless tests
+
+The window regression suite includes an isolated executable test with `--ui=rmlui --headless` and no adjacent editor module. At 697 x 456, frame 4, compare decoded RGBA rows for `render_2d_smoke` and `pbr_showcase` against the hashes in [editor_rmlui_panels.py](tests/editor_rmlui_panels.py).
 
 ```powershell
 ./build/debug/virtualSandbox.exe --run experiments/gpu_sim/experiment.toml --headless --frames 20 --out build/m3_sim.png --report build/m3_sim.json --quiet
@@ -353,7 +374,7 @@ After `tools/list`, call `tools/call` with `params: {"name":"…","arguments":{�
 
 `scene_command.ops` applies a batch atomically and records one history entry. `create` accepts the TOML entity fields and generates an ID if omitted. `delete` removes the subtree. `reparent` accepts `parent: ""` to make an entity a root and `keep_world: true` when the world matrix can be expressed as local TRS. `set_transform` edits `pos`, `rot`, or `scale`, and `set_metadata` edits `name`. `set_mesh` accepts `mesh`, `color`, and `visible`. `mesh: null` removes the component. `set_light` accepts `light` as an object with partial fields or `null` to remove the component. Send `undo`, `redo`, or `save` as the only operation in a batch. `save` accepts an optional `path` relative to the project or working directory.
 
-Headless mode advances when loading an experiment or running a render job. `reset_sim: true` resets the simulation before stepping the requested frames. In windowed mode, interactive frames advance the counter while the simulation is playing. While paused, **Step +1** advances one frame. ECS scenes also redraw when entities are edited or the camera moves. Captures read `DrawImage` without the ImGui overlay.
+Headless mode advances when loading an experiment or running a render job. `reset_sim: true` resets the simulation before stepping the requested frames. In windowed mode, interactive frames advance the counter while the simulation is playing. While paused, **Step +1** advances one frame. ECS scenes also redraw when entities are edited or the camera moves. Captures read `DrawImage` before either editor is composited.
 
 GPU timings measure pass execution. Skipped `once` passes contribute zero in those frames to the moving average. If the queue lacks timestamp support, timings are zero. The CLI report preserves the average per execution of each pass.
 
@@ -391,6 +412,8 @@ Set `--telemetry-dir DIR` on the process running the engine. The server writes a
 The four aggregate blocks are present for a CLI render as well. A standalone render records zero MCP calls. Missing GPU timestamp or budget data uses `null` for unavailable measurements and a false availability flag for the budget. The writer keeps a bounded event queue and reports dropped events if it cannot keep up.
 
 ### Persistent window
+
+The default listener opens ImGui. Add `--ui=rmlui --run experiments/pbr_showcase/scene.vsb.toml` to serve a windowed RmlUi experiment.
 
 ```powershell
 ./build/debug/virtualSandbox.exe --listen 127.0.0.1:7777

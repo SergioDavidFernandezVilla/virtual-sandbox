@@ -14,7 +14,9 @@ public:
     void beginPass(std::size_t frameSlot, VkCommandBuffer commands, std::size_t index);
     void endPass(std::size_t frameSlot, VkCommandBuffer commands);
     void collect(std::size_t frameSlot, Report& report);
+    double singlePassMs(std::size_t frameSlot) const;
     GpuFrameTime last() const;
+    double lastTotal() const { return history_.lastTotal(); }
     bool timestampsAvailable() const { return capacity_ != 0; }
     GpuTimingSnapshot snapshot() const;
 
