@@ -121,6 +121,7 @@ rml::Handle RmlVulkanRenderInterface::load(std::string_view path, rml::Size& siz
 void RmlVulkanRenderInterface::begin(std::size_t slot) {
     // FrameRenderer has waited for this slot. Other slots can still own draws or texture uploads.
     draws_.clear();
+    thumbnails_->begin(slot);
     slot_ = slot;
     slotBit_ = 1u << slot;
     for (auto& [id, texture] : textures_) {

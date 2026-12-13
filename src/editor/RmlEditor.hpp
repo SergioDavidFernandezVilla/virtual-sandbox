@@ -3,6 +3,8 @@
 #include "editor/EditorActions.hpp"
 #include "rhi/RmlVulkanRenderInterface.hpp"
 #include <chrono>
+#include "editor/SceneEditor.hpp"
+#include "editor/AssetIndex.hpp"
 
 struct SDL_Cursor;
 struct SDL_SharedObject;
@@ -18,6 +20,7 @@ public:
     RmlEditor(SDL_Window* window, const VulkanContext& gpu, SandboxRuntime& runtime, Report& report,
               bool protectUnsaved);
     ~RmlEditor();
+    void projectRoot(std::filesystem::path root) { scene_.projectRoot = std::move(root); }
     void process(const SDL_Event& event);
     void update();
     void requestClose() { action(rml::Action::exit); }
@@ -36,7 +39,17 @@ private:
     std::string clipboard() override;
     void clipboard(const char* text) override;
     void log(bool error, std::string_view text) override;
-    void action(rml::Action value) override { actions_.push_back(value); }
+    void action(rml::Action value) override { actions_.emplace_back(value); }
+    void edit(rml::Edit value) override { actions_.emplace_back(std::move(value)); }
+    void apply(const rml::Edit&);
+    void syncScene();
+    std::vector<rml::Field> bindings(const rml::Edit* change = nullptr);
+    rml::Panels panels(const TcpStatus*, bool);
+    rml::Handle thumbnail(std::string_view, float&) override;
+    SceneEditor scene_;
+    AssetIndex index_;
+    std::filesystem::path folder_, asset_, path_;
+    std::uint64_t logCursor_{};
     void select(std::string_view target) override;
     void camera(rml::Point delta, bool pan, float wheel) override;
     void refreshDimensions(VkExtent2D extent);
@@ -52,7 +65,7 @@ private:
     rml::Document* document_ = nullptr;
     std::array<SDL_Cursor*, 5> cursors_{};
     ViewportState viewport_;
-    std::vector<rml::Action> actions_;
+    std::vector<std::variant<rml::Action, rml::Edit>> actions_;
     std::filesystem::path inspection_;
     std::array<std::uint32_t, 2> candidate_{};
     Clock::time_point start_ = Clock::now(), changed_ = start_;
@@ -61,4 +74,4 @@ private:
     std::string notice_;
     float frameDelta_ = 0;
 };
-}
+} // namespace vsb

@@ -28,6 +28,8 @@ struct Host final : SystemHost, RenderHost {
     Handle load(std::string_view, Size&) override { return 0; }
     void releaseTexture(Handle) override {}
     std::vector<Action> actions;
+    std::vector<Edit> edits;
+    void edit(Edit item) override { edits.push_back(std::move(item)); }
     Point cameraDelta;
     Handle next = 0;
     bool viewport = false;
@@ -48,9 +50,33 @@ void layoutCase() {
 void domCase(const char* path) {
     Host host;
     ShellDocument document(host, path);
-    const std::array rows{std::string("pbr_hdr")}, targets{std::string("final")};
-    const Model model{"PBR Showcase", "1 render pass", "800 × 480", "", "final", rows, targets, {800, 480}};
+    const std::array targets{std::string("final")};
+    Panels data;
+    data.scene = true;
+    data.tree = {{"root", "Root", ""}, {"metal", "Polished copper", "root", 1}};
+    data.selection = "metal";
+    data.fields = {{"Transform", "transform-position", "Position", {1, 2, 3}, 3},
+                   {"PBR Material", "pbr-albedo", "Albedo", {1, .5, 0, 1}, 4, .01, 0, 1, true}};
+    data.files = {{"a.vsbnn", "a.vsbnn", "MLP", true}};
+    data.logs = {{1, 0, "one"}, {2, 1, "two"}};
+    data.passes = {{"draw", 1.}};
+    data.total = 2;
+    Model model{"PBR Showcase", "1 render pass", "", "final", targets, {800, 480}};
+    model.panels = &data;
     document.dimensions({1280, 720}, {1, 1}, 1);
+    document.update(model);
+    check(document.inspect("entity-metal").text == "Polished copper", "real hierarchy");
+    check(matches("Polished copper", "COPPER") && !matches("Root", "metal"), "tree filter");
+    check(document.inspect("transform-position-x").text == "X 1", "vector");
+    check(document.inspect("pbr-albedo").visible, "swatch");
+    check(document.inspect("asset-a_2evsbnn").text.find("MLP") != std::string::npos, "badge");
+    check(document.inspect("console-rows").text == "onetwo", "log");
+    data.logs.push_back({3, 2, "three"});
+    document.update(model);
+    check(document.inspect("console-rows").text == "onetwothree", "incremental log");
+    check(document.inspect("gpu-bars").text.find("50.0%") != std::string::npos, "gpu bar");
+    check(document.inspect("outliner-header").bounds.height == document.inspect("viewport-header").bounds.height,
+          "align");
     document.update(model);
     check(document.revision() == 1, "document did not load");
     check(document.inspect("experiment-name").text == "PBR Showcase", "missing DOM text");
@@ -61,15 +87,32 @@ void domCase(const char* path) {
     check(document.inspect("btn-pause").disabled && !document.inspect("btn-play").disabled, "Edit transport state");
     document.render();
     check(host.viewport, "RML image did not render using the engine texture handle");
-    const auto play = document.inspect("btn-play").bounds;
     SDL_Event event{};
-    event.button.x = static_cast<float>(play.x + play.width / 2);
-    event.button.y = static_cast<float>(play.y + play.height / 2);
-    event.button.button = SDL_BUTTON_LEFT;
-    event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
-    document.process(event, 0);
-    event.type = SDL_EVENT_MOUSE_BUTTON_UP;
-    document.process(event, 0);
+    auto click = [&](const char* id) {
+        const auto rect = document.inspect(id).bounds;
+        event.button.x = static_cast<float>(rect.x + rect.width / 2);
+        event.button.y = static_cast<float>(rect.y + rect.height / 2);
+        event.button.button = SDL_BUTTON_LEFT;
+        event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+        document.process(event, 0);
+        event.type = SDL_EVENT_MOUSE_BUTTON_UP;
+        document.process(event, 0);
+        document.update(model);
+    };
+    click("entity-root");
+    check(host.edits.size() == 1 && host.edits.front().op == Op::select && host.edits.front().id == "root",
+          "entity selection did not use stable ID");
+    click("assets-list");
+    check(document.inspect("asset-a_2evsbnn").classes.find("list") != std::string::npos, "list view");
+    click("assets-grid");
+    check(document.inspect("asset-a_2evsbnn").classes.find("list") == std::string::npos, "grid view");
+    click("tab-console");
+    click("console-clear");
+    check(document.inspect("console-rows").text.empty(), "clear log cursor");
+    data.logs = {{4, 2, "next"}};
+    document.update(model);
+    check(document.inspect("console-rows").text == "next", "new log after clear");
+    click("btn-play");
     check(host.actions == std::vector{Action::play}, "DOM click did not dispatch Play");
     const auto image = document.inspect("viewport-image").bounds;
     const float x = static_cast<float>(image.x + image.width / 2), y = static_cast<float>(image.y + image.height / 2);

@@ -5,11 +5,15 @@
 #include <deque>
 #include <array>
 #include <thread>
+#include <functional>
 
 namespace vsb {
+struct GpuImage;
 class Thumbnails final : public ThumbnailSource {
 public:
     Thumbnails(const VulkanContext& gpu, VkSampler sampler);
+    using Register = std::function<std::uint64_t(const GpuImage&, DeletionQueue&)>;
+    Register registerRml;
     ~Thumbnails();
     void begin(std::size_t slot);
     void upload(VkCommandBuffer commands);

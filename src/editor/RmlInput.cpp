@@ -15,7 +15,7 @@ int mouseButton(unsigned button) {
 }
 
 bool ShellDocument::pointerOnViewport() const {
-    if (system_.editing() || split_ != Split::none || !image_.contains(pointer_.x, pointer_.y))
+    if (!active_.empty() || system_.editing() || split_ != Split::none || !image_.contains(pointer_.x, pointer_.y))
         return false;
     const auto* host = element("viewport-host");
     for (auto* hovered = context_->GetHoverElement(); hovered; hovered = hovered->GetParentNode())
@@ -28,6 +28,7 @@ void ShellDocument::move(Point position, int modifiers) {
     const Point previous = pointer_;
     pointer_ = position;
     context_->ProcessMouseMove(static_cast<int>(position.x), static_cast<int>(position.y), modifiers);
+    if (scrub(previous.x,modifiers)) return;
     if (split_ != Split::none) {
         if (split_ == Split::left)
             splits_.left = splitStart_ + (position.x - splitPress_.x) / scale_;
@@ -56,6 +57,7 @@ void ShellDocument::process(const SDL_Event& event, unsigned sdlModifiers) {
             break;
         if (button == 0) {
             const auto* hovered = context_->GetHoverElement();
+            if(press(hovered)) break;
             const auto current = layout(size_, scale_, splits_);
             splitPress_ = pointer_;
             if (hovered == element("split-left")) {
@@ -77,6 +79,7 @@ void ShellDocument::process(const SDL_Event& event, unsigned sdlModifiers) {
     case SDL_EVENT_MOUSE_BUTTON_UP: {
         move({event.button.x * density_.x, event.button.y * density_.y}, modifiers);
         const int button = mouseButton(event.button.button);
+        if(button==0 && release())break;
         if (button >= 0)
             context_->ProcessMouseButtonUp(button, modifiers);
         if (button == 0 && split_ != Split::none) {
@@ -98,8 +101,9 @@ void ShellDocument::process(const SDL_Event& event, unsigned sdlModifiers) {
         break;
     }
     case SDL_EVENT_KEY_DOWN:
-        if (!system_.editing() && !event.key.repeat && event.key.key == SDLK_R &&
-            (modifiers & Rml::Input::KM_CTRL)) {
+        if (key(event.key.key, modifiers, event.key.repeat))
+            break;
+        if (!system_.editing() && !event.key.repeat && event.key.key == SDLK_R && (modifiers & Rml::Input::KM_CTRL)) {
             reloadRequested_ = true;
         } else {
             context_->ProcessKeyDown(RmlSdlSystemInterface::key(event.key.key), modifiers);
@@ -109,6 +113,7 @@ void ShellDocument::process(const SDL_Event& event, unsigned sdlModifiers) {
         context_->ProcessKeyUp(RmlSdlSystemInterface::key(event.key.key), modifiers);
         break;
     case SDL_EVENT_TEXT_INPUT:
+        if(typing_) {if(replace_){input_.clear();replace_=false;} input_+=event.text.text;break;}
         context_->ProcessTextInput(Rml::String(event.text.text));
         break;
     case SDL_EVENT_WINDOW_MOUSE_LEAVE:
@@ -121,6 +126,7 @@ void ShellDocument::process(const SDL_Event& event, unsigned sdlModifiers) {
 }
 
 void ShellDocument::suspend() {
+    cancel();
     if (split_ != Split::none || cameraButton_ >= 0)
         for (const int button : {0, 1, 2})
             context_->ProcessMouseButtonUp(button, 0);
@@ -136,7 +142,11 @@ void ShellDocument::ProcessEvent(Rml::Event& event) {
         if (!value.empty())
             host_.select(value);
     } else {
-        click(*event.GetCurrentElement());
+        for (auto* node = event.GetTargetElement(); node; node = node->GetParentNode())
+            if (!node->GetId().empty()) {
+                click(*node);
+                break;
+            }
     }
 }
 
@@ -160,17 +170,6 @@ void ShellDocument::click(Rml::Element& node) {
     if (id == "reload-ui")
         reloadRequested_ = true;
 
-    constexpr std::pair<const char*, const char*> tabs[]{
-        {"tab-assets", "Asset editing will be available in a later phase."},
-        {"tab-console", "Experiment and UI messages appear in the editor log."},
-        {"tab-profiler", "Current GPU time is shown in the status bar."},
-        {"tab-mcp", "Connection state is shown in the status bar."}};
-    if (id.starts_with("tab-")) {
-        for (const auto& [tab, summary] : tabs) {
-            element(tab)->SetClass("selected", id == tab);
-            if (id == tab)
-                element("bottom-summary")->SetInnerRML(summary);
-        }
-    }
+    panelClick(id);
 }
 }

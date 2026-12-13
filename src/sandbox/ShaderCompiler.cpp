@@ -70,7 +70,8 @@ ShaderError compilerError(const std::filesystem::path& shader, const std::string
     return result;
 }
 
-std::optional<ShaderError> runCompiler(const std::filesystem::path& shader, const std::vector<std::string>& arguments) {
+std::optional<ShaderError> runCompiler(const std::filesystem::path& shader, const std::vector<std::string>& arguments,
+                                       std::string& warnings) {
     std::vector<const char*> argv;
     for (const auto& argument : arguments)
         argv.push_back(argument.c_str());
@@ -102,6 +103,10 @@ std::optional<ShaderError> runCompiler(const std::filesystem::path& shader, cons
         error.detail = detail.substr(0, 8192);
         return error;
     }
+    // Preserve successful compiler diagnostics with the cached binary, including source locations.
+    const std::string_view detail(static_cast<const char*>(output.get()), length);
+    if (detail.find("warning") != std::string_view::npos || detail.find("Warning") != std::string_view::npos)
+        warnings = detail.substr(0, 8192);
     return {};
 }
 }
@@ -180,7 +185,8 @@ const ShaderBinary& ShaderCompiler::compile(const std::filesystem::path& source,
         arguments.insert(arguments.end(), {"--target-env=vulkan1.3", "--target-spv=spv1.5",
             std::string("-fshader-stage=") + stageName, "-MD", "-MF", displayPath(depfile), "-MT", "vsb"});
     arguments.insert(arguments.end(), {"-o", displayPath(output)});
-    const auto error = runCompiler(shader, arguments);
+    ShaderBinary binary;
+    const auto error = runCompiler(shader, arguments, binary.warnings);
     std::ifstream deps(depfile, std::ios::binary);
     const std::string contents{std::istreambuf_iterator<char>(deps), {}};
     const auto paths = parseShaderDepfile(contents, slang ? DepfileSyntax::make : DepfileSyntax::glslc);
@@ -200,7 +206,6 @@ const ShaderBinary& ShaderCompiler::compile(const std::filesystem::path& source,
     const auto bytes = static_cast<std::streamoff>(file.tellg());
     if (bytes < 20 || bytes % 4 != 0)
         throw ExperimentError({displayPath(shader), 0, "Compiler produced an invalid SPIR-V file"});
-    ShaderBinary binary;
     binary.entry = slang ? slangEntry : "main";
     binary.stage = stage;
     binary.source = shader;

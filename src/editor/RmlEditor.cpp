@@ -96,12 +96,23 @@ void RmlEditor::suspendViewport() {
 }
 
 void RmlEditor::update() {
-    for (const auto value : std::exchange(actions_, {})) {
+    syncScene();
+    if (viewport_.jobBusy)
+        scene_.history().cancelPreview(PreviewSource::inspector);
+    for (const auto& event : std::exchange(actions_, {})) {
         auto& play = runtime_.playback();
         try {
+            if (const auto* change = std::get_if<rml::Edit>(&event)) {
+                if (!viewport_.jobBusy && runtime_.active())
+                    apply(*change);
+                continue;
+            }
+            auto value = std::get<rml::Action>(event);
             if (value == rml::Action::exit) {
-                if (play.active())
-                    runtime_.stop();
+                if (play.active()) {
+                    scene_.selected = runtime_.stop().selection;
+                    syncScene();
+                }
                 const auto* scene = runtime_.scene();
                 if (protectUnsaved_ && scene && scene->commands.dirty_since_save())
                     throw std::logic_error("Save the scene through MCP before exiting.");
@@ -112,20 +123,31 @@ void RmlEditor::update() {
                 continue;
             switch (value) {
             case rml::Action::play:
-                if (play.mode() == Playback::edit)
-                    runtime_.play({}, false);
-                else
+                if (play.mode() == Playback::edit) {
+                    scene_.history().cancelPreview();
+                    runtime_.play(scene_.selected, false);
+                    syncScene();
+                } else
                     play.transport(Transport::resume);
                 break;
-            case rml::Action::pause: play.transport(Transport::pause); break;
-            case rml::Action::step: play.transport(Transport::step); break;
-            case rml::Action::stop:
-                if (play.active())
-                    runtime_.stop();
+            case rml::Action::pause:
+                play.transport(Transport::pause);
                 break;
-            default: break;
+            case rml::Action::step:
+                play.transport(Transport::step);
+                break;
+            case rml::Action::stop:
+                if (play.active()) {
+                    scene_.selected = runtime_.stop().selection;
+                    syncScene();
+                }
+                break;
+            default:
+                break;
             }
         } catch (const std::exception& error) {
+            syncScene();
+            scene_.history().cancelPreview();
             log(true, error.what());
         }
     }
@@ -186,7 +208,6 @@ void RmlEditor::begin(std::size_t slot, VkExtent2D extent, const TcpStatus* list
     viewport_.mode = playback;
     const auto mode = playback == Playback::edit ? rml::Mode::edit :
                       playback == Playback::play ? rml::Mode::play : rml::Mode::paused;
-    std::vector<std::string> rows;
     std::string resolution = "--", gpu = "--", name = "No experiment", detail;
     rml::Size image;
     if (runtime_.active()) {
@@ -201,19 +222,9 @@ void RmlEditor::begin(std::size_t slot, VkExtent2D extent, const TcpStatus* list
             gpu = std::format("{:.2f}", experiment.profiler.last().total);
         if (const auto* scene = runtime_.scene()) {
             name = scene->name;
-            for (const auto& id : scene->scene.orderedIds())
-                rows.push_back(scene->scene.entity(id).identity.name);
-            detail = std::format("{} entities  /  {} passes", rows.size(), experiment.graph().order.size());
         } else {
             name = report_.experiment;
-            for (const auto i : experiment.graph().order)
-                rows.push_back(experiment.graph().passes[i].name);
-            detail = std::format("{} render passes", rows.size());
         }
-        constexpr std::array modes{"Edit", "Play", "Paused"};
-        detail += std::format("\n{}  /  {} ms GPU", modes[static_cast<unsigned>(mode)], gpu);
-        if (experiment.metrics)
-            detail += std::format("\nStep {:d}\nMSE {:.6f}", experiment.metrics->step, experiment.metrics->loss);
     } else if (runtime_.issue()) {
         detail = runtime_.issue()->diagnostic.message;
     }
@@ -221,14 +232,18 @@ void RmlEditor::begin(std::size_t slot, VkExtent2D extent, const TcpStatus* list
     const auto& metrics = viewport_.status;
     const auto ram = metrics.rss ? std::to_string(*metrics.rss / mib) : "--";
     const auto vram = metrics.memory.available ? std::to_string(metrics.memory.used / mib) : "--";
-    const auto connection = listener ? (!listener->error.empty() ? "error" : listener->clients ? "connected" : "listening") :
-                            mcp ? "stdio" : "off";
-    const auto status = std::format("{}    {:.0f} FPS    {} ms GPU    VRAM {} MiB    RSS {} MiB    MCP {}",
-        resolution, frameDelta_ > 0 ? 1.f / frameDelta_ : 0.f, gpu, vram, ram, connection);
+    const auto connection = listener ? (!listener->error.empty() ? "error"
+                                        : listener->clients      ? "connected"
+                                                                 : "listening")
+                            : mcp    ? "stdio"
+                                     : "off";
+    auto data = panels(listener, mcp);
+    data.status = {resolution, std::format("{:.0f} FPS", frameDelta_ > 0 ? 1.f / frameDelta_ : 0.f), gpu + " ms GPU",
+                   "VRAM " + vram + " MiB / RSS " + ram + " MiB", std::string("MCP ") + connection};
     const auto notice = notice_;
     const auto revision = document_->revision();
-    document_->update({name, detail, status, notice, viewport_.target.name, rows, viewport_.target.choices,
-                       image, mode, viewport_.jobBusy});
+    document_->update({name, detail, notice, viewport_.target.name, viewport_.target.choices, image, mode,
+                       viewport_.jobBusy, &data});
     if (document_->revision() != revision)
         notice_.clear();
     updateViewportSize();

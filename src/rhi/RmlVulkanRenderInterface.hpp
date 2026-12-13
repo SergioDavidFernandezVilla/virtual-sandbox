@@ -3,6 +3,7 @@
 #include "editor/RmlUiBridge.hpp"
 #include "rhi/Frame.hpp"
 #include "sandbox/GpuResources.hpp"
+#include "rhi/Thumbnails.hpp"
 #include <map>
 #include <optional>
 
@@ -10,6 +11,8 @@ namespace vsb {
 class RmlVulkanRenderInterface final : public rml::RenderHost {
 public:
     explicit RmlVulkanRenderInterface(const VulkanContext& gpu);
+    Thumbnails& thumbnails() { return *thumbnails_; }
+    auto counts() const { return std::array{textures_.size(), geometries_.size(), borrowed_}; }
     void configure(VkFormat format);
     void begin(std::size_t slot);
     void bindViewport(const GpuImage& image, bool final, bool premultiplied, bool signedField, bool depth);
@@ -64,5 +67,8 @@ private:
     std::map<rml::Handle, Geometry> geometries_;
     std::map<rml::Handle, Texture> textures_;
     std::vector<Draw> draws_;
+    std::size_t borrowed_{};
+    // Destroy first so entry cleanup can still release descriptors and unregister handles.
+    std::unique_ptr<Thumbnails> thumbnails_;
 };
 }
