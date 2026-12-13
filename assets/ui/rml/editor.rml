@@ -1,0 +1,56 @@
+<rml>
+<head>
+    <title>virtualSandbox</title>
+    <link type="text/rcss" href="editor.rcss"/>
+</head>
+<body>
+    <header id="top-bar">
+        <div id="menus">
+            <button id="menu-file">File</button>
+            <button id="menu-view">View</button>
+        </div>
+        <button id="file-exit" class="menu-item">Exit</button>
+        <button id="reload-ui" class="menu-item">Reload UI</button>
+        <div id="transport">
+            <button id="btn-play">Play</button>
+            <button id="btn-pause">Pause</button>
+            <button id="btn-step">Step +1</button>
+            <button id="btn-stop">Stop</button>
+        </div>
+        <div id="playback-status">Edit</div>
+    </header>
+    <section id="panel-outliner" class="column">
+        <h1 class="panel-title">Outliner</h1>
+        <div id="outliner-rows"></div>
+    </section>
+    <div id="split-left" class="column splitter vertical"></div>
+    <section id="center-panel" class="column">
+        <div id="viewport-toolbar">
+            <h1>Viewport</h1>
+            <label for="view-target">View:</label>
+            <select id="view-target"></select>
+        </div>
+        <div id="viewport-host">
+            <img id="viewport-image" src="__virtualsandbox_viewport__"/>
+        </div>
+    </section>
+    <div id="split-right" class="column splitter vertical"></div>
+    <section id="panel-inspector" class="column">
+        <h1 class="panel-title">Inspector</h1>
+        <h2 id="experiment-name"></h2>
+        <p id="experiment-detail"></p>
+        <p id="ui-notice"></p>
+    </section>
+    <div id="split-bottom" class="splitter horizontal"></div>
+    <section id="panel-bottom">
+        <div id="tray-tabs">
+            <button id="tab-assets" class="selected">Assets</button>
+            <button id="tab-console">Console</button>
+            <button id="tab-profiler">Profiler</button>
+            <button id="tab-mcp">MCP</button>
+        </div>
+        <p id="bottom-summary">Asset editing will be available in a later phase.</p>
+    </section>
+    <footer id="status-bar"></footer>
+</body>
+</rml>

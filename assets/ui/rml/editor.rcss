@@ -1,0 +1,154 @@
+body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    font-family: "IBM Plex Sans";
+    font-size: 14dp;
+    color: #e4e8f0;
+    background-color: #151820;
+}
+header, footer, section { display: block; }
+h1, h2, p { display: block; margin: 0; }
+h1 { font-size: 14dp; font-weight: 600; }
+button {
+    display: inline-block;
+    box-sizing: border-box;
+    padding: 4dp 10dp;
+    height: 30dp;
+    color: #e4e8f0;
+    background-color: #2a303b;
+    border: 1dp #383f4d;
+    border-radius: 4dp;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+button:hover, button:focus { background-color: #394457; }
+button:active { background-color: #42526b; }
+button:disabled {
+    color: #777e8c;
+    background-color: #222731;
+    border-color: #2b303a;
+    cursor: arrow;
+}
+#top-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 50dp;
+    background-color: #222732;
+    z-index: 4;
+}
+#menus, #transport, #playback-status { position: absolute; top: 10dp; }
+#menus { left: 12dp; }
+#menus button { background-color: transparent; border-color: transparent; }
+#menus button:hover, #menus button:focus { background-color: #2a303b; }
+#transport {
+    display: flex;
+    width: 304dp;
+    left: 50%;
+    margin-left: -152dp;
+    justify-content: center;
+    align-items: center;
+}
+#transport button { width: 70dp; margin: 0 2dp; text-align: center; }
+#btn-play { color: #bad7c2; }
+#btn-play:disabled { color: #777e8c; }
+#playback-status {
+    right: 12dp;
+    height: 24dp;
+    line-height: 24dp;
+    padding: 1dp 12dp;
+    color: #c1c9da;
+    background-color: #2a303b;
+    border-radius: 4dp;
+    font-family: "IBM Plex Mono";
+    font-size: 12dp;
+}
+#playback-status.playing { color: #bce1c8; background-color: #304137; }
+#playback-status.paused { color: #ead5a9; background-color: #463c2d; }
+.menu-item { display: none; position: absolute; top: 42dp; z-index: 6; }
+.menu-item.open { display: block; }
+#file-exit { left: 12dp; }
+#reload-ui { left: 61dp; }
+.column { position: absolute; top: 50dp; background-color: #222732; }
+#panel-outliner { left: 0; }
+#panel-inspector { right: 0; }
+.panel-title { padding: 10dp 13dp; border-bottom: 1dp #353b47; }
+#outliner-rows {
+    position: absolute;
+    top: 38dp;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    overflow: auto;
+    padding: 7dp 8dp;
+}
+.outliner-row { display: block; padding: 4dp 6dp; color: #bac2d1; }
+.outliner-row:hover { background-color: #2a303b; }
+#experiment-name { margin: 12dp 13dp 6dp; font-size: 16dp; font-weight: 600; }
+#experiment-detail, #ui-notice { margin: 8dp 13dp; color: #bac2d1; white-space: pre-wrap; }
+#ui-notice { color: #ead5a9; }
+#viewport-toolbar { height: 38dp; padding: 4dp 10dp; box-sizing: border-box; }
+#viewport-toolbar h1 { display: inline-block; margin-right: 16dp; }
+#viewport-toolbar label { color: #bac2d1; margin-right: 4dp; }
+#view-target {
+    display: inline-block;
+    width: 145dp;
+    height: 25dp;
+    color: #e4e8f0;
+    background-color: #2a303b;
+    border-radius: 4dp;
+    border: 1dp #383f4d;
+    vertical-align: middle;
+}
+select selectvalue { padding-left: 7dp; line-height: 24dp; }
+select selectarrow { width: 14dp; background-color: #383f4d; }
+select selectbox { background-color: #2a303b; z-index: 5; }
+option { padding: 4dp 7dp; }
+option:hover, option:checked { background-color: #394457; }
+#viewport-host {
+    position: absolute;
+    top: 38dp;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    overflow: hidden;
+    background-color: #10131a;
+}
+#viewport-image { position: absolute; display: none; }
+.splitter { position: absolute; background-color: #151820; z-index: 2; }
+.splitter:hover, .splitter:active { background-color: #506581; }
+.vertical { cursor: ew-resize; }
+.horizontal { cursor: ns-resize; }
+#split-bottom { left: 0; right: 0; }
+#panel-bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 27dp;
+    background-color: #222732;
+    overflow: hidden;
+}
+#tray-tabs { display: block; height: 38dp; padding-left: 10dp; border-bottom: 1dp #353b47; }
+#tray-tabs button { margin: 4dp 1dp 0; border-color: transparent; background-color: transparent; }
+#tray-tabs button.selected, #tray-tabs button:hover { background-color: #2a303b; border-color: #383f4d; }
+#bottom-summary { margin: 13dp; color: #aab4c4; }
+#status-bar {
+    box-sizing: border-box;
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 27dp;
+    line-height: 26dp;
+    padding: 0 12dp;
+    border-top: 1dp #353b47;
+    background-color: #151820;
+    color: #bac2d1;
+    font-family: "IBM Plex Mono";
+    font-size: 11dp;
+    white-space: nowrap;
+    overflow: hidden;
+}

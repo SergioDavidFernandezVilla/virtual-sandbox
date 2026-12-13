@@ -1,0 +1,64 @@
+#pragma once
+
+#include "editor/EditorActions.hpp"
+#include "rhi/RmlVulkanRenderInterface.hpp"
+#include <chrono>
+
+struct SDL_Cursor;
+struct SDL_SharedObject;
+struct SDL_Window;
+
+namespace vsb {
+class SandboxRuntime;
+struct Report;
+struct TcpStatus;
+
+class RmlEditor final : private rml::SystemHost {
+public:
+    RmlEditor(SDL_Window* window, const VulkanContext& gpu, SandboxRuntime& runtime, Report& report,
+              bool protectUnsaved);
+    ~RmlEditor();
+    void process(const SDL_Event& event);
+    void update();
+    void requestClose() { action(rml::Action::exit); }
+    void suspendViewport();
+    bool exiting() const { return exiting_; }
+    ViewportState& viewport() { return viewport_; }
+    RmlVulkanRenderInterface& renderInterface() { return render_; }
+    void begin(std::size_t slot, VkExtent2D extent, const TcpStatus* status, bool mcp, float delta);
+
+private:
+    using Clock = std::chrono::steady_clock;
+    rml::RenderHost& renderer() override { return render_; }
+    double elapsed() const override;
+    void cursor(rml::Cursor shape) override;
+    void textInput(bool active) override;
+    std::string clipboard() override;
+    void clipboard(const char* text) override;
+    void log(bool error, std::string_view text) override;
+    void action(rml::Action value) override { actions_.push_back(value); }
+    void select(std::string_view target) override;
+    void camera(rml::Point delta, bool pan, float wheel) override;
+    void refreshDimensions(VkExtent2D extent);
+    void publishInspection();
+    void updateViewportSize();
+
+    SDL_Window* window_;
+    SandboxRuntime& runtime_;
+    Report& report_;
+    bool protectUnsaved_, exiting_ = false;
+    RmlVulkanRenderInterface render_;
+    SDL_SharedObject* module_ = nullptr;
+    rml::Document* document_ = nullptr;
+    std::array<SDL_Cursor*, 5> cursors_{};
+    ViewportState viewport_;
+    std::vector<rml::Action> actions_;
+    std::filesystem::path inspection_;
+    std::array<std::uint32_t, 2> candidate_{};
+    Clock::time_point start_ = Clock::now(), changed_ = start_;
+    Clock::time_point nextInspection_{};
+    bool requested_ = false;
+    std::string notice_;
+    float frameDelta_ = 0;
+};
+}

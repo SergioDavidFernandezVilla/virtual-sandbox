@@ -41,6 +41,14 @@ target_link_libraries(vsb_batch_2d PUBLIC vsb_scene)
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(virtualSandbox_ui_cli_tests tests/ui_cli_tests.cpp src/core/CliOptions.cpp
+        src/control/LocalSocket.cpp)
+    target_include_directories(virtualSandbox_ui_cli_tests PRIVATE src)
+    if(WIN32)
+        target_link_libraries(virtualSandbox_ui_cli_tests PRIVATE ws2_32)
+    endif()
+    add_test(NAME virtualSandbox_ui_cli_tests COMMAND virtualSandbox_ui_cli_tests)
+
     foreach(case IN ITEMS hierarchy viewport_math play_session editor_layout)
         add_executable(virtualSandbox_${case}_tests tests/${case}_tests.cpp)
         target_link_libraries(virtualSandbox_${case}_tests PRIVATE vsb_scene)
@@ -91,6 +99,15 @@ target_compile_definitions(vsb_experiment PRIVATE VSB_RENDER_2D_SHADER_DIR="${CM
 target_link_libraries(vsb_experiment PUBLIC vsb_watcher vsb_manifest volk::volk vsb_vma vsb_telemetry PRIVATE vsb_batch_2d SDL3::SDL3
     vk-bootstrap::vk-bootstrap vsb_png vsb_stb_image vsb_reflect fastgltf::fastgltf nlohmann_json::nlohmann_json)
 
+add_library(vsb_rml_document STATIC
+    src/editor/RmlDocument.cpp src/editor/RmlInput.cpp src/editor/RmlInterfaces.cpp)
+set_target_properties(vsb_rml_document PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(vsb_rml_document PUBLIC src)
+target_link_libraries(vsb_rml_document PUBLIC RmlUi::Core SDL3::Headers)
+add_library(vsb_rmlui MODULE src/editor/RmlModule.cpp)
+set_target_properties(vsb_rmlui PROPERTIES PREFIX "")
+target_link_libraries(vsb_rmlui PRIVATE vsb_rml_document)
+
 add_executable(virtualSandbox
     src/main.cpp src/core/CliOptions.cpp
     src/editor/ProjectPaths.cpp src/editor/EditorApp.cpp src/editor/ProjectHubPanel.cpp
@@ -101,11 +118,16 @@ add_executable(virtualSandbox
     src/editor/ViewportGizmo.cpp src/editor/ConsolePanel.cpp
     src/rhi/Swapchain.cpp src/rhi/Engine.cpp src/rhi/Thumbnails.cpp src/rhi/ImGuiLayer.cpp src/rhi/ViewportComposite.cpp src/sandbox/CameraControls.cpp
     src/rhi/FrameRenderer.cpp src/rhi/EngineControl.cpp src/rhi/EngineJobs.cpp src/rhi/EngineGraph.cpp
+    src/editor/RmlEditor.cpp src/editor/RmlInspection.cpp
+    src/rhi/EditorWindow.cpp src/rhi/RmlVulkanRenderInterface.cpp src/rhi/RmlVulkanResources.cpp
     src/control/McpServer.cpp src/control/StdioTransport.cpp src/control/LocalSocket.cpp
     src/control/TcpBridge.cpp src/control/TcpControlServer.cpp)
 target_include_directories(virtualSandbox PRIVATE src)
+add_dependencies(virtualSandbox vsb_rmlui)
 target_compile_definitions(virtualSandbox PRIVATE VSB_EXPERIMENTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/experiments"
-    VSB_VIEWPORT_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/rhi")
+    VSB_VIEWPORT_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/rhi"
+    VSB_RML_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/rml"
+    VSB_RML_MODULE="$<TARGET_FILE_NAME:vsb_rmlui>")
 target_link_libraries(virtualSandbox PRIVATE vsb_png vsb_project vsb_experiment vsb_mcp vsb_imguizmo SDL3::SDL3
     vsb_imgui vk-bootstrap::vk-bootstrap nlohmann_json::nlohmann_json Threads::Threads)
 if(WIN32)
@@ -114,7 +136,7 @@ endif()
 if(MINGW)
     target_link_options(virtualSandbox PRIVATE -municode)
 endif()
-foreach(target virtualSandbox vsb_watcher vsb_scene vsb_project vsb_manifest vsb_experiment vsb_mcp vsb_telemetry vsb_render_graph vsb_batch_2d)
+foreach(target virtualSandbox vsb_watcher vsb_scene vsb_project vsb_manifest vsb_experiment vsb_mcp vsb_telemetry vsb_render_graph vsb_batch_2d vsb_rml_document vsb_rmlui)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4)
     else()
@@ -123,6 +145,11 @@ foreach(target virtualSandbox vsb_watcher vsb_scene vsb_project vsb_manifest vsb
 endforeach()
 
 if(BUILD_TESTING)
+    add_executable(virtualSandbox_rml_tests tests/rml_tests.cpp)
+    target_link_libraries(virtualSandbox_rml_tests PRIVATE vsb_rml_document)
+    add_test(NAME virtualSandbox_rml_layout COMMAND virtualSandbox_rml_tests layout)
+    add_test(NAME virtualSandbox_rml_dom COMMAND virtualSandbox_rml_tests "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/rml")
+
     foreach(check render_graph batch_renderer_2d asset_index component target_selection profiler editor_widgets thumbnail asset_scope)
         add_executable(virtualSandbox_${check}_tests tests/${check}_tests.cpp)
         add_test(NAME virtualSandbox_${check}_tests COMMAND virtualSandbox_${check}_tests)

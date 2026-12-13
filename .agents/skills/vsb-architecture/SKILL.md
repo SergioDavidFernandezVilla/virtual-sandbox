@@ -6,10 +6,10 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
 # virtualSandbox architecture
 
 - `src/core/` contains the CLI, camera, and reporting without depending on the editor or Vulkan.
-- `src/rhi/` owns GPU resources and synchronization. It uses Vulkan 1.3, dynamic rendering without `VkRenderPass`, and Synchronization2.
+- `src/rhi/` owns GPU resources and synchronization. It uses Vulkan 1.3, dynamic rendering without `VkRenderPass`, and Synchronization2. RmlUi uses a dynamic-rendering presentation pass and releases UI resources after all referencing frame slots complete.
 - `src/sandbox/` turns experiment manifests, shaders, and assets into passes and GPU resources. Keep experiment execution logic here.
 - `src/control/` handles MCP transport and queues actions for the main thread. Use the catalog documented in `SANDBOX_SPEC.md`.
-- `src/editor/` owns the workspace bars, theme, Inspector, Grid/List Assets and projects. Draw 3D guides only on the final ImGui image. Keep `AssetOps` and `ProjectManager` independent of ImGui and Vulkan.
+- `src/editor/` owns the workspace bars, theme, Inspector, Grid/List Assets and projects. Draw 3D guides only on the final ImGui image. The experimental --ui=rmlui module owns the declarative shell and DOM inspection. The executable supplies SDL3 and Vulkan services and loads the module only for a windowed RmlUi session. Keep `AssetOps` and `ProjectManager` independent of ImGui and Vulkan.
 - `experiments/` contains manifests, shaders, and assets. Add or iterate on experiments without changing C++.
 - `docs/` covers engine flows and reproducible GPU, host, and MCP measurements.
 - `src/scene/` isolates EnTT, hierarchy, `.vsb.toml` serialization, picking, and `CommandBus` from ImGui and Vulkan. Use `scene_command` for entity operations.
@@ -23,6 +23,10 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
       .agents/ — 0 files — Agent instructions.
         skills/ — 0 files — Repository skills.
           vsb-architecture/ — 1 other — Engine architecture map.
+      assets/ — 0 files — Editor assets.
+        ui/ — 0 files — Declarative editor UI assets.
+          rml/ — 2 other — Experimental editor shell and stylesheet.
+            fonts/ — 4 other — IBM Plex fonts and distribution license.
       cmake/ — 2 cpp/hpp, 2 other — Pinned dependencies, embedded templates, and integration units.
       docs/ — 3 other — Architecture and benchmarks.
       experiments/ — 1 other — Manifests, shaders, and declarative resources.
@@ -43,10 +47,10 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
       src/ — 1 cpp/hpp — Entry point and C++20 engine modules.
         control/ — 22 cpp/hpp — MCP protocol, local transports, and command queue.
         core/ — 22 cpp/hpp — CLI, reverse-Z camera, reports, and shared utilities.
-        editor/ — 50 cpp/hpp — Project Hub, docking, Inspector widgets, unified Assets and project operations.
-        rhi/ — 28 cpp/hpp, 8 shaders — Vulkan resources, frame synchronization, ImGui thumbnails, presentation and readback.
+        editor/ — 61 cpp/hpp — Project Hub, ImGui Workspace, RmlUi shell, and project operations.
+        rhi/ — 33 cpp/hpp, 10 shaders — Vulkan resources, frame synchronization, UI presentation and readback.
         sandbox/ — 57 cpp/hpp, 6 shaders, 1 other — Manifests, passes, reflection, simulation, and asset loading.
         scene/ — 15 cpp/hpp — ECS, hierarchy, TOML serialization, picking, and command history.
-      tests/ — 24 cpp/hpp, 14 other — Editor, scene, and MCP transport tests.
+      tests/ — 26 cpp/hpp, 15 other — Editor, scene, and MCP transport tests.
 
 <!-- AUTO-ARCH:END -->

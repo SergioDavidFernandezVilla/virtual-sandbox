@@ -23,7 +23,7 @@ void rememberProject(const vsb::CliOptions& options, const vsb::Project& project
 
 int run(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--help") {
-        std::cout << "virtualSandbox [--headless] [--frames N] [--width W] [--height H]\n"
+        std::cout << "virtualSandbox [--headless] [--ui=imgui|rmlui] [--frames N] [--width W] [--height H]\n"
                      "               [--out PATH.png] [--report PATH.json] [--quiet]\n"
                      "               [--run EXPERIMENT.toml] [--no-hot-reload] [--camera x,y,z:tx,ty,tz]\n"
                      "               [--project DIR] [--config-dir DIR] [--telemetry-dir DIR]\n"
