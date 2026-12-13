@@ -31,6 +31,19 @@ std::uint32_t positive(std::string_view text, std::string_view flag, std::uint32
         throw std::runtime_error("Invalid value for " + std::string(flag));
     return number;
 }
+
+std::filesystem::path outputIdentity(const std::filesystem::path& path) {
+    namespace fs = std::filesystem;
+    auto ancestor = fs::absolute(path);
+    fs::path suffix;
+    while (!fs::exists(ancestor) && ancestor != ancestor.root_path()) {
+        if (!ancestor.filename().empty())
+            suffix = suffix.empty() ? ancestor.filename() : ancestor.filename() / suffix;
+        ancestor = ancestor.parent_path();
+    }
+    const auto base = fs::exists(ancestor) ? fs::canonical(ancestor) : ancestor;
+    return (suffix.empty() ? base : base / suffix).lexically_normal();
+}
 }
 
 void parseCli(int argc, char** argv, CliOptions& options) {
@@ -54,6 +67,12 @@ void parseCli(int argc, char** argv, CliOptions& options) {
         };
         if (flag == "--headless")
             options.headless = true;
+        else if (flag == "--ui=imgui")
+            options.ui = UiBackend::imgui;
+        else if (flag == "--ui=rmlui")
+            options.ui = UiBackend::rmlui;
+        else if (flag == "--ui" || flag.starts_with("--ui="))
+            throw std::runtime_error("Invalid UI backend. Use --ui=imgui or --ui=rmlui.");
         else if (flag == "--mcp") {
             options.mcp = true;
             options.quiet = true;
@@ -125,8 +144,7 @@ void parseCli(int argc, char** argv, CliOptions& options) {
     if (options.camera && options.experiment.empty() && options.project.empty())
         throw std::runtime_error("--camera requires --run or --project.");
     if (!options.output.empty() && !options.report.empty() &&
-        std::filesystem::weakly_canonical(options.output) ==
-        std::filesystem::weakly_canonical(options.report)) {
+        outputIdentity(options.output) == outputIdentity(options.report)) {
         options.report.clear();
         throw std::runtime_error("--out and --report must name different files");
     }

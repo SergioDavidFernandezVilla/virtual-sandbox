@@ -1,0 +1,236 @@
+#include "editor/RmlDocument.hpp"
+#include "core/PathText.hpp"
+#include <RmlUi/Core/ElementText.h>
+#include <RmlUi/Core/Elements/ElementFormControlSelect.h>
+#include <stdexcept>
+
+namespace vsb::rml {
+namespace {
+void px(Rml::Element* node, const char* property, int value) {
+    node->SetProperty(property, std::to_string(value) + "px");
+}
+void text(Rml::Element& node, std::string_view value) {
+    if (auto* existing = rmlui_dynamic_cast<Rml::ElementText*>(node.GetFirstChild())) {
+        if (existing->GetText() != value)
+            existing->SetText(Rml::String(value));
+    } else {
+        node.SetInnerRML("");
+        node.AppendChild(node.GetOwnerDocument()->CreateTextNode(Rml::String(value)));
+    }
+}
+void appendText(Rml::Element& node, std::string& value) {
+    if (const auto* leaf = rmlui_dynamic_cast<const Rml::ElementText*>(&node))
+        value += leaf->GetText();
+    for (int i = 0; i < node.GetNumChildren(); ++i)
+        appendText(*node.GetChild(i), value);
+}
+Rect bounds(Rml::Element& node) {
+    const auto start = node.GetAbsoluteOffset(Rml::BoxArea::Border);
+    const auto size = node.GetBox().GetSize(Rml::BoxArea::Border);
+    return {static_cast<int>(std::round(start.x)), static_cast<int>(std::round(start.y)),
+            static_cast<int>(std::round(size.x)), static_cast<int>(std::round(size.y))};
+}
+void enabled(Rml::Element& node, bool value) {
+    node.SetPseudoClass("disabled", !value);
+    if (value)
+        node.RemoveAttribute("disabled");
+    else if (!node.HasAttribute("disabled"))
+        node.SetAttribute("disabled", true);
+}
+}
+
+ShellDocument::ShellDocument(SystemHost& host, const char* root)
+    : host_(host), root_(pathFromText(root)), render_(host.renderer()), system_(host) {
+    Rml::SetRenderInterface(&render_);
+    Rml::SetSystemInterface(&system_);
+    Rml::SetFileInterface(&files_);
+    Rml::SetTextInputHandler(&system_);
+    if (!Rml::Initialise())
+        throw std::runtime_error("Could not initialize RmlUi");
+    try {
+        context_ = Rml::CreateContext("virtualSandbox", {size_.width, size_.height});
+        if (!context_)
+            throw std::runtime_error("Could not create the RmlUi context");
+        for (const auto name : {"IBMPlexSans-Regular.ttf", "IBMPlexSans-SemiBold.ttf", "IBMPlexMono-Regular.ttf"})
+            if (!Rml::LoadFontFace(pathText(root_ / "fonts" / name)))
+                throw std::runtime_error(std::string("Could not load RmlUi font ") + name);
+        if (!reload())
+            throw std::runtime_error("Could not load editor.rml and editor.rcss");
+    } catch (...) {
+        shutdown();
+        throw;
+    }
+}
+ShellDocument::~ShellDocument() { shutdown(); }
+void ShellDocument::shutdown() noexcept {
+    Rml::Shutdown();
+    Rml::SetRenderInterface(nullptr);
+    Rml::SetSystemInterface(nullptr);
+    Rml::SetFileInterface(nullptr);
+    Rml::SetTextInputHandler(nullptr);
+}
+
+bool ShellDocument::reload() {
+    const auto before = system_.diagnostics();
+    Rml::Factory::ClearStyleSheetCache();
+    Rml::Factory::ClearTemplateCache();
+    auto* candidate = context_->LoadDocument(pathText(root_ / "editor.rml"));
+    constexpr std::array controls{"menu-file", "menu-view", "file-exit", "reload-ui", "btn-play", "btn-pause",
+        "btn-step", "btn-stop", "tab-assets", "tab-console", "tab-profiler", "tab-mcp"};
+    const auto missing = [&](const char* id) { return !candidate->GetElementById(id); };
+    const bool valid = candidate && system_.diagnostics() == before &&
+        !std::ranges::any_of(inspectedIds, missing) && !std::ranges::any_of(controls, missing) &&
+        !missing("center-panel") && !missing("bottom-summary") &&
+        rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(candidate->GetElementById("view-target"));
+    if (!valid) {
+        if (candidate)
+            candidate->Close();
+        host_.log(true, "Reload UI failed. Check editor.rml, editor.rcss and the required element IDs.");
+        return false;
+    }
+    auto* previous = document_;
+    document_ = candidate;
+    applyLayout();
+    candidate->Show(Rml::ModalFlag::None, Rml::FocusFlag::None);
+    const auto host = inspect("viewport-host");
+    if (!host.visible || host.bounds.width <= 0 || host.bounds.height <= 0) {
+        document_ = previous;
+        candidate->Close();
+        layoutDirty_ = true;
+        host_.log(true, "Reload UI failed because the viewport has no area.");
+        return false;
+    }
+    if (previous) {
+        for (const auto id : {"tab-assets", "tab-console", "tab-profiler", "tab-mcp"})
+            if (previous->GetElementById(id)->IsClassSet("selected"))
+                click(*element(id));
+        previous->Close();
+        Rml::ReleaseTextures(&render_);
+    }
+    for (const auto id : controls)
+        element(id)->AddEventListener("click", this);
+    element("view-target")->AddEventListener("change", this);
+    targets_.clear();
+    rows_.clear();
+    ++revision_;
+    return true;
+}
+
+void ShellDocument::dimensions(Size pixels, Point density, float scale) {
+    density_ = density;
+    if (pixels.width == size_.width && pixels.height == size_.height && scale == scale_)
+        return;
+    size_ = pixels;
+    scale_ = scale;
+    context_->SetDimensions({size_.width, size_.height});
+    context_->SetDensityIndependentPixelRatio(scale_);
+    layoutDirty_ = true;
+}
+
+void ShellDocument::applyLayout() {
+    const auto [left, right, bottom, gap] = layout(size_, scale_, splits_);
+    const auto status = static_cast<int>(std::round(27 * scale_));
+    px(document_, "width", size_.width);
+    px(document_, "height", size_.height);
+    auto* center = element("center-panel");
+    auto* leftSplit = element("split-left");
+    auto* rightSplit = element("split-right");
+    auto* traySplit = element("split-bottom");
+    px(element("panel-outliner"), "width", left);
+    px(element("panel-inspector"), "width", right);
+    px(center, "left", left + gap);
+    px(center, "right", right + gap);
+    px(leftSplit, "left", left);
+    px(rightSplit, "right", right);
+    px(leftSplit, "width", gap);
+    px(rightSplit, "width", gap);
+    px(traySplit, "height", gap);
+    px(traySplit, "bottom", status + bottom);
+    px(element("panel-bottom"), "height", bottom);
+    for (auto* node : {center, leftSplit, rightSplit, element("panel-outliner"), element("panel-inspector")})
+        px(node, "bottom", status + bottom + gap);
+    layoutDirty_ = false;
+}
+void ShellDocument::fit(Size image) {
+    const auto host = bounds(*element("viewport-host"));
+    auto* node = element("viewport-image");
+    image_ = {};
+    if (image.width > 0 && image.height > 0) {
+        const auto ratio = std::min(static_cast<float>(host.width) / image.width,
+                                    static_cast<float>(host.height) / image.height);
+        const auto width = static_cast<int>(std::floor(image.width * ratio));
+        const auto height = static_cast<int>(std::floor(image.height * ratio));
+        if (width >= minimumViewportPixels && height >= minimumViewportPixels)
+            image_ = {host.x + (host.width - width) / 2, host.y + (host.height - height) / 2, width, height};
+    }
+    node->SetProperty("display", image_.width ? "block" : "none");
+    if (image_.width) {
+        px(node, "left", image_.x - host.x);
+        px(node, "top", image_.y - host.y);
+        px(node, "width", image_.width);
+        px(node, "height", image_.height);
+    }
+    imageSize_ = image;
+}
+
+void ShellDocument::update(const Model& model) {
+    if (std::exchange(reloadRequested_, false))
+        reload();
+    text(*element("experiment-name"), model.name);
+    text(*element("experiment-detail"), model.detail);
+    text(*element("status-bar"), model.status);
+    text(*element("ui-notice"), model.notice);
+    auto& mode = *element("playback-status");
+    constexpr std::array labels{"Edit", "Play", "Paused"};
+    text(mode, labels[static_cast<unsigned>(model.mode)]);
+    mode.SetClass("playing", model.mode == Mode::play);
+    mode.SetClass("paused", model.mode == Mode::paused);
+    const bool active = model.image.width > 0 && !model.busy;
+    enabled(*element("btn-play"), active && model.mode != Mode::play);
+    enabled(*element("btn-pause"), active && model.mode == Mode::play);
+    enabled(*element("btn-step"), active && model.mode == Mode::paused);
+    enabled(*element("btn-stop"), active && model.mode != Mode::edit);
+    if (!std::ranges::equal(rows_, model.outliner)) {
+        rows_.assign(model.outliner.begin(), model.outliner.end());
+        auto* list = element("outliner-rows");
+        list->SetInnerRML("");
+        for (const auto& row : rows_) {
+            auto node = document_->CreateElement("div");
+            node->SetClass("outliner-row", true);
+            node->AppendChild(document_->CreateTextNode(row));
+            list->AppendChild(std::move(node));
+        }
+    }
+    auto* targets = static_cast<Rml::ElementFormControlSelect*>(element("view-target"));
+    if (!std::ranges::equal(targets_, model.targets)) {
+        targets_.assign(model.targets.begin(), model.targets.end());
+        targets->RemoveAll();
+        for (const auto& name : targets_)
+            targets->Add(Rml::StringUtilities::EncodeRml(name), name);
+    }
+    if (targets->GetValue() != model.target)
+        targets->SetValue(Rml::String(model.target));
+    const bool layoutChanged = layoutDirty_;
+    if (layoutChanged)
+        applyLayout();
+    context_->Update();
+    if (layoutChanged || model.image.width != imageSize_.width || model.image.height != imageSize_.height ||
+        !element("viewport-image")->IsVisible()) {
+        fit(model.image);
+        context_->Update();
+    }
+}
+
+DomElement ShellDocument::inspect(const char* id) const {
+    auto* node = element(id);
+    if (!node)
+        return {};
+    DomElement result;
+    appendText(*node, result.text);
+    result.classes = node->GetClassNames();
+    result.bounds = bounds(*node);
+    result.visible = node->IsVisible(true);
+    result.disabled = node->HasAttribute("disabled");
+    return result;
+}
+}

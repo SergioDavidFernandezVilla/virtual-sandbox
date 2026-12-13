@@ -7,7 +7,10 @@
 #include <optional>
 
 namespace vsb {
+enum class UiBackend { imgui, rmlui };
+
 struct CliOptions {
+    UiBackend ui = UiBackend::imgui;
     bool headless = false;
     bool mcp = false;
     bool fallbackHeadless = false;

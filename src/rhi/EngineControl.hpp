@@ -17,7 +17,7 @@ class EngineControl {
 public:
     EngineControl(const VulkanContext& gpu, SandboxRuntime& runtime, FrameRenderer& renderer,
                   Report& report, const ControlQueue* control, const std::optional<Project>& project,
-                  const EditorApp* interactiveEditor);
+                  const EditorApp* interactiveEditor, bool protectUnsaved = false);
     void process(ControlCommand& command);
     bool hasJobs() const { return jobs_.pending(); }
     std::optional<JobInfo> currentJob() {
@@ -57,6 +57,7 @@ private:
     const ControlQueue* control_;
     const std::optional<Project>& project_;
     const EditorApp* interactiveEditor_;
+    bool protectUnsaved_;
     struct Boundary {
         CameraConfig camera;
         Camera2D camera2D;

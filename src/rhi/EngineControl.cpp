@@ -37,9 +37,11 @@ glm::vec3 position(const std::array<float, 3>& value) {
 }
 
 EngineControl::EngineControl(const VulkanContext& gpu, SandboxRuntime& runtime, FrameRenderer& renderer,
-    Report& report, const ControlQueue* control, const std::optional<Project>& project, const EditorApp* interactiveEditor)
+    Report& report, const ControlQueue* control, const std::optional<Project>& project, const EditorApp* interactiveEditor,
+    bool protectUnsaved)
     : gpu_(gpu), runtime_(runtime), renderer_(renderer), report_(report), control_(control), project_(project),
-      interactiveEditor_(interactiveEditor), jobs_([this](const auto& work) { finishedJob(work); }) {}
+      interactiveEditor_(interactiveEditor), protectUnsaved_(interactiveEditor || protectUnsaved),
+      jobs_([this](const auto& work) { finishedJob(work); }) {}
 
 void EngineControl::process(ControlCommand& command) {
     const TelemetryRequest telemetryContext(command.context);
@@ -89,7 +91,7 @@ LoadResult EngineControl::loadResult(bool success) const {
 ControlReply EngineControl::perform(const LoadExperiment& request) {
     if (interactiveEditor_ && interactiveEditor_->awaitingLeaveDecision())
         return ControlError{"Resolve the unsaved-scene dialog in the editor before loading."};
-    if (const auto* doc = runtime_.scene(); interactiveEditor_ && doc) {
+    if (const auto* doc = runtime_.scene(); protectUnsaved_ && doc) {
         const auto& bus = doc->commands;
         if (bus.dirty_since_save() || bus.previewing(PreviewSource::inspector) || bus.previewing(PreviewSource::gizmo))
             return ControlError{"Scene has unsaved changes. Finish any active edit and call scene_command with op save before loading."};

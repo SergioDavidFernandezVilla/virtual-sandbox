@@ -6,6 +6,7 @@
 namespace vsb {
 class EditorApp;
 class ImGuiLayer;
+class RmlEditor;
 struct Readback;
 class SandboxRuntime;
 class Swapchain;
@@ -16,9 +17,10 @@ struct TcpStatus;
 
 struct PresentFrame {
     Swapchain& chain;
-    ImGuiLayer& overlay;
-    EditorApp& editor;
     bool& rebuild;
+    ImGuiLayer* overlay = nullptr;
+    EditorApp* editor = nullptr;
+    RmlEditor* rml = nullptr;
 };
 
 class FrameRenderer {
