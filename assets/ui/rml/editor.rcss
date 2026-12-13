@@ -75,10 +75,19 @@ button:disabled {
 .column { position: absolute; top: 50dp; background-color: #222732; }
 #panel-outliner { left: 0; }
 #panel-inspector { right: 0; }
-.panel-title { padding: 10dp 13dp; border-bottom: 1dp #353b47; }
+.panel-title, #viewport-header {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    height: 38dp;
+    padding: 4dp 12dp;
+    margin: 0;
+    border-bottom: 1dp #353b47;
+}
+h1 { line-height: 20dp; }
 #outliner-rows {
     position: absolute;
-    top: 38dp;
+    top: 72dp;
     bottom: 0;
     left: 0;
     right: 0;
@@ -90,7 +99,7 @@ button:disabled {
 #experiment-name { margin: 12dp 13dp 6dp; font-size: 16dp; font-weight: 600; }
 #experiment-detail, #ui-notice { margin: 8dp 13dp; color: #bac2d1; white-space: pre-wrap; }
 #ui-notice { color: #ead5a9; }
-#viewport-toolbar { height: 38dp; padding: 4dp 10dp; box-sizing: border-box; }
+#viewport-toolbar { display: flex; align-items: center; }
 #viewport-toolbar h1 { display: inline-block; margin-right: 16dp; }
 #viewport-toolbar label { color: #bac2d1; margin-right: 4dp; }
 #view-target {
@@ -104,7 +113,7 @@ button:disabled {
     vertical-align: middle;
 }
 select selectvalue { padding-left: 7dp; line-height: 24dp; }
-select selectarrow { width: 14dp; background-color: #383f4d; }
+select selectarrow { width: 20dp; background-color: transparent; }
 select selectbox { background-color: #2a303b; z-index: 5; }
 option { padding: 4dp 7dp; }
 option:hover, option:checked { background-color: #394457; }
@@ -134,7 +143,7 @@ option:hover, option:checked { background-color: #394457; }
 #tray-tabs { display: block; height: 38dp; padding-left: 10dp; border-bottom: 1dp #353b47; }
 #tray-tabs button { margin: 4dp 1dp 0; border-color: transparent; background-color: transparent; }
 #tray-tabs button.selected, #tray-tabs button:hover { background-color: #2a303b; border-color: #383f4d; }
-#bottom-summary { margin: 13dp; color: #aab4c4; }
+
 #status-bar {
     box-sizing: border-box;
     position: absolute;
@@ -152,3 +161,59 @@ option:hover, option:checked { background-color: #394457; }
     white-space: nowrap;
     overflow: hidden;
 }
+.hidden, .tray.hidden, #loss-sparkline.hidden { display: none; }
+#view-wrap { position: relative; width: 147dp; height: 27dp; }
+#view-chevron { position: absolute; right: 8dp; top: 10dp; width: 10dp; height: 7dp; pointer-events: none; }
+#view-chevron span { position: absolute; width: 2dp; height: 2dp; background-color: #bac2d1; }
+#view-target:hover, #view-target:focus { background-color: #394457; border-color: #879db9; }
+#view-wrap.hot #view-chevron span { background-color: #ffffff; }
+#status-bar, #status-metrics, .tools, .row, .tree, .axes { display: flex; align-items: center; }
+#status-message, .axes, .grow, #asset-path { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
+#status-metrics { flex-shrink: 0; }
+#status-metrics span { padding: 0 9dp; border-left: 1dp #353b47; line-height: 15dp; }
+#status-mcp { color: #bad7c2; }
+#inspector-scroll { position: absolute; top: 38dp; left: 0; right: 0; bottom: 0; overflow: auto; }
+#experiment-detail, #ui-notice { display: none; }
+#experiment-name { margin: 6dp 10dp; font-size: 13dp; color: #aab4c4; }
+.tools { height: 34dp; padding: 0 7dp; }
+.tools button, .tree button, .row button, .reset {
+    height: 24dp; padding: 2dp 6dp; margin: 0 2dp; font-size: 12dp;
+}
+input { display: inline-block; width: 160dp; height: 18dp; padding: 3dp 6dp; background-color: #151820; color: #e4e8f0; border-radius: 3dp; }
+input:focus { background-color: #394457; }
+#outliner-search { flex: 1; min-width: 0; }
+.tree { height: 27dp; }
+.tree button { background-color: transparent; border-color: transparent; text-align: left; }
+.tree .grow { font-weight: normal; }
+.tree button:hover, .selected, .tree.selected { background-color: #394457; }
+.tree .eye { color: #9db1cd; }
+.section { display: block; width: 100%; text-align: left; height: 27dp; padding: 3dp 8dp; border-radius: 0; font-size: 13dp; }
+.row { height: 28dp; padding: 0 6dp; font-size: 11dp; color: #bac2d1; }
+.label { width: 34%; overflow: hidden; white-space: nowrap; }
+.axes button { flex: 1; min-width: 0; padding: 2dp; margin: 0 1dp; overflow: hidden; font-family: "IBM Plex Mono"; font-size: 11dp; font-weight: normal; cursor: ew-resize; }
+.axes button.x { color: #e9aca6; }
+.axes button.y { color: #a2d3b0; }
+.axes button.z { color: #a2bcdf; }
+.axes button.editing { background-color: #394457; border-color: #bac2d1; }
+.row .swatch { width: 32dp; }
+.tray { position: absolute; top: 39dp; bottom: 0; left: 0; right: 0; overflow: hidden; font-size: 13dp; }
+#console-rows, #asset-rows { position: absolute; top: 34dp; bottom: 0; left: 8dp; right: 8dp; overflow: auto; }
+#asset-path { margin-left: 12dp; }
+#asset-path button { background-color: transparent; border-color: transparent; color: #bac2d1; }
+.tile { display: inline-block; vertical-align: top; width: 124dp; height: 68dp; margin: 2dp; padding: 3dp; font-size: 12dp; overflow: hidden; white-space: nowrap; font-weight: normal; }
+.tile div { display: block; height: 39dp; line-height: 39dp; color: #a2bcdf; font-weight: 600; pointer-events: none; }
+.tile.ready div, .tile.list.ready div { text-align: right; padding-right: 4dp; }
+.tile.list { display: block; width: 98%; height: 32dp; text-align: left; }
+.tile.list div { display: inline-block; width: 92dp; height: 24dp; line-height: 24dp; text-align: center; }
+#shader-errors, #mcp, #console-rows, #profiler { font-family: "IBM Plex Mono"; font-size: 12dp; white-space: pre-wrap; }
+#shader-errors, #mcp { padding: 10dp; overflow: auto; }
+.warn { color: #ead5a9; }
+.error { color: #e9aca6; }
+#profiler-metrics { margin: 6dp 12dp; white-space: nowrap; color: #bac2d1; }
+#gpu-bars { position: absolute; top: 27dp; bottom: 5dp; left: 10dp; width: 57%; overflow: auto; }
+.timing { display: block; position: relative; height: 20dp; line-height: 20dp; }
+.timing span { position: absolute; left: 38%; top: 6dp; height: 8dp; background-color: #839fca; border-radius: 2dp; }
+.timing p { position: absolute; right: 8dp; top: 0; }
+#loss-sparkline { position: absolute; top: 29dp; left: 59%; right: 12dp; bottom: 9dp; background-color: #151820; color: #bad7c2; padding: 4dp; }
+scrollbarvertical { width: 9dp; background-color: #151820; }
+scrollbarvertical sliderbar { background-color: #394457; min-height: 14dp; }

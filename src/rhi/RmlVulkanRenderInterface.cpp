@@ -65,6 +65,16 @@ RmlVulkanRenderInterface::RmlVulkanRenderInterface(const VulkanContext& gpu) : g
     cleanup_.push([this] { vkDestroyPipelineLayout(gpu_.device, layout_, nullptr); });
     constexpr std::uint8_t white[]{255, 255, 255, 255};
     white_ = generate(white, {1, 1});
+    thumbnails_ = std::make_unique<Thumbnails>(gpu, linear_);
+    thumbnails_->registerRml = [this](const GpuImage& image, DeletionQueue& entry) {
+        const auto id = next_++;
+        const auto descriptor = imageDescriptor(image, linear_, entry);
+        textures_[id].descriptor = descriptor;
+        ++borrowed_;
+        // ThumbnailUse pins every request and upload until all referencing fences signal.
+        entry.push([this,id]{ textures_.erase(id); --borrowed_; });
+        return id;
+    };
 }
 
 void RmlVulkanRenderInterface::configure(VkFormat format) {
@@ -120,6 +130,7 @@ void RmlVulkanRenderInterface::releaseViewport() {
 }
 
 void RmlVulkanRenderInterface::render(VkCommandBuffer commands, VkImageView target, VkExtent2D extent) {
+    thumbnails_->upload(commands);
     for (const auto& draw : draws_)
         if (draw.texture)
             upload(commands, *draw.texture);

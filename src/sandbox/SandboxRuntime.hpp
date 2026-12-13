@@ -27,6 +27,7 @@ public:
     const std::filesystem::path& path() const { return scene_ ? scene_->path : manifestPath_; }
     SceneDocument* scene() { return scene_.get(); }
     bool resize(VkExtent2D extent);
+    const CompiledShaders& compiledShaders() const { return compiled_; }
     const std::optional<RuntimeIssue>& issue() const { return issue_; }
     void suspendFailedLoadWatch();
     void unload();

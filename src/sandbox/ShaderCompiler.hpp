@@ -10,6 +10,7 @@ struct ShaderBinary {
     ShaderStage stage = ShaderStage::compute;
     std::filesystem::path source;
     ShaderPaths dependencies;
+    std::string warnings;
 };
 
 struct CompiledShaders {

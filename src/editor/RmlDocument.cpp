@@ -2,10 +2,10 @@
 #include "core/PathText.hpp"
 #include <RmlUi/Core/ElementText.h>
 #include <RmlUi/Core/Elements/ElementFormControlSelect.h>
+#include <RmlUi/Core/Elements/ElementFormControlInput.h>
 #include <stdexcept>
 
 namespace vsb::rml {
-namespace {
 void px(Rml::Element* node, const char* property, int value) {
     node->SetProperty(property, std::to_string(value) + "px");
 }
@@ -37,7 +37,6 @@ void enabled(Rml::Element& node, bool value) {
     else if (!node.HasAttribute("disabled"))
         node.SetAttribute("disabled", true);
 }
-}
 
 ShellDocument::ShellDocument(SystemHost& host, const char* root)
     : host_(host), root_(pathFromText(root)), render_(host.renderer()), system_(host) {
@@ -63,6 +62,7 @@ ShellDocument::ShellDocument(SystemHost& host, const char* root)
 }
 ShellDocument::~ShellDocument() { shutdown(); }
 void ShellDocument::shutdown() noexcept {
+    releaseCharts();
     Rml::Shutdown();
     Rml::SetRenderInterface(nullptr);
     Rml::SetSystemInterface(nullptr);
@@ -75,13 +75,18 @@ bool ShellDocument::reload() {
     Rml::Factory::ClearStyleSheetCache();
     Rml::Factory::ClearTemplateCache();
     auto* candidate = context_->LoadDocument(pathText(root_ / "editor.rml"));
-    constexpr std::array controls{"menu-file", "menu-view", "file-exit", "reload-ui", "btn-play", "btn-pause",
-        "btn-step", "btn-stop", "tab-assets", "tab-console", "tab-profiler", "tab-mcp"};
+    constexpr std::array controls{"menu-file", "menu-view", "file-exit",  "reload-ui",   "btn-play",     "btn-pause",
+                                  "btn-step",  "btn-stop",  "tab-assets", "tab-console", "tab-profiler", "tab-mcp"};
     const auto missing = [&](const char* id) { return !candidate->GetElementById(id); };
-    const bool valid = candidate && system_.diagnostics() == before &&
-        !std::ranges::any_of(inspectedIds, missing) && !std::ranges::any_of(controls, missing) &&
-        !missing("center-panel") && !missing("bottom-summary") &&
-        rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(candidate->GetElementById("view-target"));
+    auto input = [&](const char* id) {
+        return rmlui_dynamic_cast<Rml::ElementFormControlInput*>(candidate->GetElementById(id));
+    };
+    const bool valid = candidate && system_.diagnostics() == before && !std::ranges::any_of(inspectedIds, missing) &&
+                       !std::ranges::any_of(controls, missing) && input("outliner-search") &&
+                       input("assets-search") && input("console-search") && !missing("center-panel") &&
+                       !missing("view-wrap") && !missing("status-resolution") && !missing("status-fps") &&
+                       !missing("status-gpu") && !missing("status-memory") &&
+                       rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(candidate->GetElementById("view-target"));
     if (!valid) {
         if (candidate)
             candidate->Close();
@@ -101,17 +106,20 @@ bool ShellDocument::reload() {
         return false;
     }
     if (previous) {
-        for (const auto id : {"tab-assets", "tab-console", "tab-profiler", "tab-mcp"})
-            if (previous->GetElementById(id)->IsClassSet("selected"))
-                click(*element(id));
+        cancel();
+        listsDirty_ = true;
+        schema_.clear();
+        treeMarkup_.clear();
+        pathMarkup_.clear();
+        assetsMarkup_.clear();
+        bars_.clear();
+        logIds_.clear();
         previous->Close();
         Rml::ReleaseTextures(&render_);
     }
-    for (const auto id : controls)
-        element(id)->AddEventListener("click", this);
+    document_->AddEventListener("click", this);
     element("view-target")->AddEventListener("change", this);
     targets_.clear();
-    rows_.clear();
     ++revision_;
     return true;
 }
@@ -178,7 +186,7 @@ void ShellDocument::update(const Model& model) {
         reload();
     text(*element("experiment-name"), model.name);
     text(*element("experiment-detail"), model.detail);
-    text(*element("status-bar"), model.status);
+    refresh(model);
     text(*element("ui-notice"), model.notice);
     auto& mode = *element("playback-status");
     constexpr std::array labels{"Edit", "Play", "Paused"};
@@ -190,17 +198,6 @@ void ShellDocument::update(const Model& model) {
     enabled(*element("btn-pause"), active && model.mode == Mode::play);
     enabled(*element("btn-step"), active && model.mode == Mode::paused);
     enabled(*element("btn-stop"), active && model.mode != Mode::edit);
-    if (!std::ranges::equal(rows_, model.outliner)) {
-        rows_.assign(model.outliner.begin(), model.outliner.end());
-        auto* list = element("outliner-rows");
-        list->SetInnerRML("");
-        for (const auto& row : rows_) {
-            auto node = document_->CreateElement("div");
-            node->SetClass("outliner-row", true);
-            node->AppendChild(document_->CreateTextNode(row));
-            list->AppendChild(std::move(node));
-        }
-    }
     auto* targets = static_cast<Rml::ElementFormControlSelect*>(element("view-target"));
     if (!std::ranges::equal(targets_, model.targets)) {
         targets_.assign(model.targets.begin(), model.targets.end());

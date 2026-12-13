@@ -53,6 +53,7 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
         sandbox.beforeReplace([&] { rml->renderInterface().releaseViewport(); });
         if (!options_.project.empty()) {
             project_ = ProjectManager::open(options_.project);
+            rml->projectRoot(project_->root);
             sandbox.load(project_->defaultExperiment);
         } else if (!options_.experiment.empty()) {
             sandbox.load(std::filesystem::absolute(options_.experiment).lexically_normal());

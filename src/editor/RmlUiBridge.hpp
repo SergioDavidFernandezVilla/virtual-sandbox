@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/RmlControls.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -13,21 +14,82 @@ union SDL_Event;
 namespace vsb::rml {
 using Handle = std::uintptr_t;
 inline constexpr Handle viewportTexture = std::numeric_limits<Handle>::max();
-inline constexpr std::array inspectedIds{
-    "viewport-host", "viewport-image", "btn-play", "btn-pause", "btn-step", "btn-stop", "transport",
-    "playback-status", "status-bar", "panel-outliner", "panel-inspector", "panel-bottom", "split-left",
-    "split-right", "split-bottom", "menu-file", "menu-view", "reload-ui", "view-target", "experiment-name",
-    "experiment-detail", "ui-notice", "outliner-rows"};
+inline constexpr std::array inspectedIds{"viewport-host",
+                                         "viewport-image",
+                                         "btn-play",
+                                         "btn-pause",
+                                         "btn-step",
+                                         "btn-stop",
+                                         "transport",
+                                         "playback-status",
+                                         "status-bar",
+                                         "panel-outliner",
+                                         "panel-inspector",
+                                         "panel-bottom",
+                                         "split-left",
+                                         "split-right",
+                                         "split-bottom",
+                                         "menu-file",
+                                         "menu-view",
+                                         "reload-ui",
+                                         "view-target",
+                                         "experiment-name",
+                                         "experiment-detail",
+                                         "ui-notice",
+                                         "outliner-rows",
+                                         "outliner-header",
+                                         "inspector-header",
+                                         "viewport-header",
+                                         "view-chevron",
+                                         "status-message",
+                                         "status-metrics",
+                                         "status-mcp",
+                                         "outliner-search",
+                                         "tree-create",
+                                         "tree-delete",
+                                         "inspector-fields",
+                                         "assets-grid",
+                                         "assets-list",
+                                         "assets-search",
+                                         "asset-rows",
+                                         "asset-path",
+                                         "tab-assets",
+                                         "tab-console",
+                                         "tab-shader-errors",
+                                         "tab-profiler",
+                                         "tab-mcp",
+                                         "console-search",
+                                         "console-clear",
+                                         "console-rows",
+                                         "shader-errors",
+                                         "profiler-metrics",
+                                         "gpu-bars",
+                                         "loss-sparkline",
+                                         "mcp",
+                                         "assets",
+                                         "console",
+                                         "profiler",
+                                         "log-0",
+                                         "log-1",
+                                         "log-2"};
 
-struct Point { float x = 0, y = 0; };
-struct Size { int width = 0, height = 0; };
+struct Point {
+    float x = 0, y = 0;
+};
+struct Size {
+    int width = 0, height = 0;
+};
 struct Rect {
     int x = 0, y = 0, width = 0, height = 0;
     bool contains(float px, float py) const {
         return px >= x && py >= y && px < static_cast<float>(x) + width && py < static_cast<float>(y) + height;
     }
 };
-struct Vertex { Point position; std::uint8_t color[4]; Point uv; };
+struct Vertex {
+    Point position;
+    std::uint8_t color[4];
+    Point uv;
+};
 struct DomElement {
     std::string text, classes;
     Rect bounds;
@@ -38,11 +100,12 @@ enum class Action { play, pause, step, stop, exit };
 enum class Cursor { arrow, pointer, text, horizontal, vertical };
 
 struct Model {
-    std::string_view name, detail, status, notice, target;
-    std::span<const std::string> outliner, targets;
+    std::string_view name, detail, notice, target;
+    std::span<const std::string> targets;
     Size image;
     Mode mode = Mode::edit;
     bool busy = false;
+    const Panels* panels = nullptr;
 };
 
 class RenderHost {
@@ -66,6 +129,8 @@ public:
     virtual std::string clipboard() = 0;
     virtual void clipboard(const char* text) = 0;
     virtual void log(bool error, std::string_view text) = 0;
+    virtual void edit(Edit) {}
+    virtual Handle thumbnail(std::string_view, float&) { return 0; }
     virtual void action(Action action) = 0;
     virtual void select(std::string_view target) = 0;
     virtual void camera(Point delta, bool pan, float wheel) = 0;
@@ -78,6 +143,7 @@ public:
     virtual void process(const SDL_Event& event, unsigned modifiers) = 0;
     virtual void suspend() = 0;
     virtual void update(const Model& model) = 0;
+    virtual std::span<const std::string> ids() const = 0;
     virtual void render() = 0;
     virtual DomElement inspect(const char* id) const = 0;
     virtual bool resizing() const = 0;
@@ -89,4 +155,4 @@ protected:
 
 using CreateDocument = Document* (*)(SystemHost*, const char*);
 inline constexpr const char* createDocumentSymbol = "vsbCreateRmlDocument";
-}
+} // namespace vsb::rml

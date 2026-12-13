@@ -128,22 +128,36 @@ void Thumbnails::upload(VkCommandBuffer commands) {
         ready_.pop_front();
         lock.unlock();
         auto it = std::ranges::find(entries_,job.id,&Entry::id);
-        if (it == entries_.end() || job.version.expired()) continue;
-        const auto image = allocateImage(gpu_,it->cleanup,job.size,drawFormat,
-            VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,VK_IMAGE_ASPECT_COLOR_BIT);
-        const auto buffer = stageAsset(gpu_,staging_[slot_],job.pixels);
+        if (it == entries_.end() || job.version.expired())
+            continue;
+        const auto image =
+            allocateImage(gpu_, it->cleanup, job.size, drawFormat,
+                          VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        if (registerRml) {
+            auto* bytes = reinterpret_cast<unsigned char*>(job.pixels.data());
+            for (std::size_t k = 0; k < job.pixels.size(); k += 4)
+                for (int c = 0; c < 3; ++c)
+                    bytes[k + c] = static_cast<unsigned char>((bytes[k + c] * bytes[k + 3] + 127) / 255);
+        }
+        const auto buffer = stageAsset(gpu_, staging_[slot_], job.pixels);
         constexpr auto dst = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
         constexpr auto read = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        const auto set = ImGui_ImplVulkan_AddTexture(sampler_,image.view,read);
-        it->cleanup.push([set] { ImGui_ImplVulkan_RemoveTexture(set); });
-        transition(commands,image.image,VK_IMAGE_LAYOUT_UNDEFINED,dst);
+        std::uint64_t handle;
+        if (registerRml) {
+            handle = registerRml(image, it->cleanup);
+        } else {
+            const auto set = ImGui_ImplVulkan_AddTexture(sampler_, image.view, read);
+            it->cleanup.push([set] { ImGui_ImplVulkan_RemoveTexture(set); });
+            handle = (ImTextureID)set;
+        }
+        transition(commands, image.image, VK_IMAGE_LAYOUT_UNDEFINED, dst);
         VkBufferImageCopy copy{};
-        copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
-        copy.imageExtent = {job.size.width,job.size.height,1};
-        vkCmdCopyBufferToImage(commands,buffer,image.image,dst,1,&copy);
-        transition(commands,image.image,dst,read);
-        it->use.touch(1u << slot_,++tick_);
-        it->image = {(ImTextureID)set, float(job.size.width)/job.size.height};
+        copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        copy.imageExtent = {job.size.width, job.size.height, 1};
+        vkCmdCopyBufferToImage(commands, buffer, image.image, dst, 1, &copy);
+        transition(commands, image.image, dst, read);
+        it->use.touch(1u << slot_, ++tick_);
+        it->image = {handle, float(job.size.width) / job.size.height};
     }
 }
-}
+} // namespace vsb

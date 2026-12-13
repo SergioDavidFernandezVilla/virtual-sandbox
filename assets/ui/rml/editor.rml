@@ -20,15 +20,16 @@
         <div id="playback-status">Edit</div>
     </header>
     <section id="panel-outliner" class="column">
-        <h1 class="panel-title">Outliner</h1>
+        <h1 class="panel-title" id="outliner-header"><span>Outliner</span></h1>
+        <div class="tools"><input id="outliner-search" type="text" placeholder="Filter"/><button id="tree-create">+</button><button id="tree-delete">Del</button></div>
         <div id="outliner-rows"></div>
     </section>
     <div id="split-left" class="column splitter vertical"></div>
     <section id="center-panel" class="column">
-        <div id="viewport-toolbar">
+        <div id="viewport-header"><div id="viewport-toolbar">
             <h1>Viewport</h1>
             <label for="view-target">View:</label>
-            <select id="view-target"></select>
+            <div id="view-wrap"><select id="view-target"></select><div id="view-chevron"><span style="left: 0dp; top: 0dp;"></span><span style="left: 1dp; top: 1dp;"></span><span style="left: 2dp; top: 2dp;"></span><span style="left: 3dp; top: 3dp;"></span><span style="left: 4dp; top: 4dp;"></span><span style="left: 5dp; top: 3dp;"></span><span style="left: 6dp; top: 2dp;"></span><span style="left: 7dp; top: 1dp;"></span><span style="left: 8dp; top: 0dp;"></span></div></div></div>
         </div>
         <div id="viewport-host">
             <img id="viewport-image" src="__virtualsandbox_viewport__"/>
@@ -36,21 +37,36 @@
     </section>
     <div id="split-right" class="column splitter vertical"></div>
     <section id="panel-inspector" class="column">
-        <h1 class="panel-title">Inspector</h1>
-        <h2 id="experiment-name"></h2>
+        <h1 class="panel-title" id="inspector-header"><span>Inspector</span></h1>
+        <div id="inspector-scroll"><h2 id="experiment-name"></h2>
         <p id="experiment-detail"></p>
-        <p id="ui-notice"></p>
+        <p id="ui-notice"></p><div id="inspector-fields"></div></div>
     </section>
     <div id="split-bottom" class="splitter horizontal"></div>
     <section id="panel-bottom">
         <div id="tray-tabs">
             <button id="tab-assets" class="selected">Assets</button>
             <button id="tab-console">Console</button>
-            <button id="tab-profiler">Profiler</button>
+            <button id="tab-shader-errors">Shader Errors</button>
+            <button id="tab-profiler">Pipeline &amp; Profiler</button>
             <button id="tab-mcp">MCP</button>
         </div>
-        <p id="bottom-summary">Asset editing will be available in a later phase.</p>
+        <div id="assets" class="tray">
+            <div class="tools"><button id="assets-grid">Grid</button><button id="assets-list">List</button>
+                <div id="asset-path"></div><input type="text" id="assets-search" placeholder="Search assets"/></div>
+            <div id="asset-rows"></div>
+        </div>
+        <div id="console" class="tray">
+            <div class="tools"><button id="log-0">Info</button><button id="log-1">Warn</button><button id="log-2">Error</button>
+                <input id="console-search" type="text" placeholder="Search logs"/><button id="console-clear">Clear</button></div>
+            <div id="console-rows"></div>
+        </div>
+        <div id="shader-errors" class="tray"></div>
+        <div id="profiler" class="tray"><div id="profiler-metrics"></div><div id="gpu-bars"></div><div id="loss-sparkline"></div></div>
+        <div id="mcp" class="tray"></div>
     </section>
-    <footer id="status-bar"></footer>
+    <footer id="status-bar"><div id="status-message"></div><div id="status-metrics">
+        <span id="status-resolution"></span><span id="status-fps"></span><span id="status-gpu"></span>
+        <span id="status-memory"></span><span id="status-mcp"></span></div></footer>
 </body>
 </rml>
