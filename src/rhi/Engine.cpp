@@ -9,6 +9,7 @@
 #include "rhi/EditorWindow.hpp"
 #include "rhi/EngineControl.hpp"
 #include "rhi/FrameRenderer.hpp"
+#include "rhi/FrameBenchmark.hpp"
 #include "rhi/ImGuiLayer.hpp"
 #include "rhi/Swapchain.hpp"
 #include "sandbox/SandboxRuntime.hpp"
@@ -70,6 +71,12 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
 
     std::unique_ptr<Swapchain> chain;
     FrameRenderer renderer(gpu, report_, window != nullptr, control != nullptr, listener, listenerStartupError);
+    const auto* profilePath = SDL_getenv("VSB_FRAME_CSV");
+    std::optional<FrameBenchmark> profile;
+    if (profilePath && !control && options_.frames && !options_.experiment.empty()) {
+        profile.emplace(gpu);
+        renderer.benchmark = &*profile;
+    }
     EngineControl handler(gpu, sandbox, renderer, report_, control, project_,
                           protectUnsaved && editor ? &*editor : nullptr, protectUnsaved && bool(rml));
     // Wait before any resources are destroyed, including an exceptional exit.
@@ -276,6 +283,8 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
                 }
             }
         }
+        if (profile)
+            profile->finish(gpu);
         previous = start;
         displayed = true;
         if (save) {
@@ -283,6 +292,8 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
             report_.output = options_.output;
         }
     }
+    if (profile)
+        profile->save(profilePath);
     if (editor)
         editor->save();
     flushViewportMetrics();

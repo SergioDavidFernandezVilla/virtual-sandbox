@@ -9,7 +9,7 @@ C++20, Vulkan 1.3, target `virtualSandbox`, namespace `vsb`.
 - `src/core/` contains the CLI, reverse-Z camera, JSON reporting, and LIFO destruction.
 - `src/rhi/` owns GPU objects, synchronization, presentation, and readback.
 - `src/control/` contains the MCP protocol, stdio and local TCP transports, and the queue to the main thread.
-- `src/editor/` contains the Project Hub, Workspace, projects, and file operations.
+- `src/editor/` contains the ImGui Project Hub, ImGui and RmlUi workspaces, projects, and file operations.
 - `src/scene/` isolates EnTT, hierarchy, TOML, picking, and undo/redo from ImGui and Vulkan.
 - `src/sandbox/` contains reflection, compute and graphics passes, simulation, glTF loading, textures, and binary buffers.
 - `experiments/` contains manifests and shaders. See [SANDBOX_SPEC.md](SANDBOX_SPEC.md) to create an experiment.
@@ -18,7 +18,7 @@ C++20, Vulkan 1.3, target `virtualSandbox`, namespace `vsb`.
 ## Build and test
 
 Use a terminal with a C++20 compiler, CMake 3.24 or later, Ninja, and the Vulkan SDK. On Windows, open Developer PowerShell x64 and confirm `cmake` and `ninja` are on `PATH`.
-Look for `slangc` and `glslc` under `VULKAN_SDK` or on `PATH`. If `slangc` is unavailable, use GLSL `.comp` shaders with `glslc`. The bundled example already uses GLSL.
+Look for `slangc` and `glslc` under `VULKAN_SDK` or on `PATH`. Use `glslc` for GLSL. Slang shaders and `neural_sdf_train` require `slangc`. The full suite needs both. The architecture map uses the Git index. Include new source paths in the index before regenerating it.
 
 ```powershell
 vulkaninfo --summary | Select-String VK_LAYER_KHRONOS_validation
@@ -40,27 +40,29 @@ Get-Content build/m3_sim.json, build/m3_gltf.json
 All four tests should exit with code 0, report `status: ok` and `validation_errors: []`, and write a valid PNG. Experiment runs should also report `shader_errors: []` and produce non-uniform images.
 Use the `release` preset for both CMake commands when building Release.
 
+CTest registers 34 tests per configuration, including CPU, GPU, MCP and RmlUi document tests. Run `ctest --test-dir build/debug --output-on-failure` and repeat for `build/release`. Follow the [full regression commands](README.md#tests-and-benchmarks) for PBR, neural training, playback, visibility, DOM inspection, headless isolation and exact RGBA comparisons. Use a visible 96 DPI Windows desktop for interactive tests.
+
 ## Editor and projects
 
-- Running without arguments opens the Project Hub. `--project <dir>` opens the project Workspace, and `--run <toml>` opens a standalone Workspace.
+- The default `--ui=imgui` opens the Project Hub without arguments. Use `--ui=rmlui --run <toml>` or `--ui=rmlui --project <dir>` for the experimental module. Save RmlUi scene edits through MCP. `--project <dir>` opens the project Workspace, and `--run <toml>` opens a standalone Workspace.
 - Use `--create-project <dir> --name "My Project" --template sdf_lab` to create a project from the CLI. `--project <dir> --headless` renders its default experiment.
 - Use `--config-dir <dir>` to isolate recent projects and the standalone layout. Run `ctest --test-dir build/debug --output-on-failure` to test projects and file operations.
-- The viewport uses DrawImage as an ImGui texture. Release the descriptor before replacing the image and keep the DrawImage readback path for captures.
+- Both backends sample DrawImage with their own descriptors. Release the descriptor before replacing the image and keep the DrawImage readback path for captures.
 
 ## Live control
 
 - Open a persistent window with `./build/debug/virtualSandbox.exe --listen`. Use `--headless --listen` to serve without a window. The listener stays open when a client disconnects in either mode.
 - Use `mcp.example.json` from the repository root or configure the executable with an absolute path in your client. The example uses `--mcp-attach 127.0.0.1:7777 --fallback-headless`. You can also use the direct `--mcp --headless` mode.
-- See the eight tools in [SANDBOX_SPEC.md](SANDBOX_SPEC.md). In MCP mode, reserve stdout for JSON-RPC and write one message per line. Close the window or press Ctrl+C or Ctrl+Break to stop the listener.
+- See the 15 tools in [SANDBOX_SPEC.md](SANDBOX_SPEC.md). In MCP mode, reserve stdout for JSON-RPC and write one message per line. Close the window or press Ctrl+C or Ctrl+Break to stop the listener.
 - From PowerShell 7, run `./tests/mcp_stdio.ps1` after building Debug. It verifies the tool catalog, live edits, `build/m4_mcp.png`, GPU timings, and shutdown on EOF.
 - Run `python tests/mcp_attach.py` to test persistence, concurrent clients, and fallback on loopback.
-- Run `python tests/mcp_assets.py` to verify the MCP catalog, texture and SSBO metadata, and forced reload.
+- Run `python tests/mcp_jobs.py` for cancellation, progress and session telemetry. Run `python tests/mcp_assets.py` to verify the MCP catalog, texture and SSBO metadata, and forced reload.
 
 ## ECS scenes
 
 - Open `experiments/ecs_scene/scene.vsb.toml` with `--run` or `load_experiment`. Pass `include_scene: true` to `get_state` to inspect entities.
 - All edits use `CommandBus` with stable IDs. Use `scene_command` for MCP batches and run `python tests/mcp_scene.py` to verify the workflow.
-- Run `ctest --test-dir build/debug --output-on-failure` to test the ECS and editor. The `virtualSandbox_scene_tests` target runs without a GPU.
+- Run `ctest --test-dir build/debug --output-on-failure` to test the ECS and editor. The `virtualSandbox_scene_tests` target runs without a GPU. Pass the selected executable to each Python MCP script and use `-Executable` for `mcp_stdio.ps1`.
 
 ## Rules
 
@@ -68,7 +70,7 @@ Use the `release` preset for both CMake commands when building Release.
 - Give each file one responsibility and keep it below roughly 250–300 lines.
 - Preserve dynamic rendering and Synchronization2. Use DrawImage in windowed mode as well.
 - Preserve the 32-byte `Globals` and 288-byte `Camera` layouts. Depth-enabled graphics passes use reverse-Z.
-- Headless mode skips SDL video, the surface, and the swapchain. Keep console output quiet with `--quiet`.
+- Headless mode skips SDL video, the surface, the swapchain and loading the RmlUi module for either UI selector. Keep console output quiet with `--quiet`.
 - Preserve the report schema for runs without `--run`. With `--run`, include per-pass timings and structured shader or manifest errors.
 - Wait for the GPU before destroying resources and release dependencies in reverse order.
 

@@ -28,7 +28,7 @@ public:
     bool exiting() const { return exiting_; }
     ViewportState& viewport() { return viewport_; }
     RmlVulkanRenderInterface& renderInterface() { return render_; }
-    void begin(std::size_t slot, VkExtent2D extent, const TcpStatus* status, bool mcp, float delta);
+    void begin(std::size_t slot, VkExtent2D extent, const TcpStatus* status, bool mcp, float delta, rml::UiTimings* timings = nullptr);
 
 private:
     using Clock = std::chrono::steady_clock;

@@ -200,7 +200,8 @@ void RmlEditor::updateViewportSize() {
     }
 }
 
-void RmlEditor::begin(std::size_t slot, VkExtent2D extent, const TcpStatus* listener, bool mcp, float delta) {
+void RmlEditor::begin(std::size_t slot, VkExtent2D extent, const TcpStatus* listener, bool mcp, float delta,
+                      rml::UiTimings* timings) {
     frameDelta_ = frameDelta_ > 0 ? frameDelta_ * 0.9f + delta * 0.1f : delta;
     render_.begin(slot);
     refreshDimensions(extent);
@@ -237,17 +238,24 @@ void RmlEditor::begin(std::size_t slot, VkExtent2D extent, const TcpStatus* list
                                                                  : "listening")
                             : mcp    ? "stdio"
                                      : "off";
+    auto start = timings ? Clock::now() : Clock::time_point{};
     auto data = panels(listener, mcp);
+    if (timings)
+        timings->panels = rml::UiTimings::elapsed(start);
     data.status = {resolution, std::format("{:.0f} FPS", frameDelta_ > 0 ? 1.f / frameDelta_ : 0.f), gpu + " ms GPU",
                    "VRAM " + vram + " MiB / RSS " + ram + " MiB", std::string("MCP ") + connection};
     const auto notice = notice_;
     const auto revision = document_->revision();
     document_->update({name, detail, notice, viewport_.target.name, viewport_.target.choices, image, mode,
-                       viewport_.jobBusy, &data});
+                       viewport_.jobBusy, &data, timings});
     if (document_->revision() != revision)
         notice_.clear();
     updateViewportSize();
+    if (timings)
+        start = Clock::now();
     document_->render();
+    if (timings)
+        timings->geometry = rml::UiTimings::elapsed(start);
     publishInspection();
 }
 }

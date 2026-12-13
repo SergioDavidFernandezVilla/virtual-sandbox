@@ -1,4 +1,4 @@
-"""Measure the Release executable from the repository root using the standard library."""
+"""Measure an engine executable from the repository root using the standard library."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -251,21 +251,28 @@ def benchmark_mcp(base, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, required=True)
-    parser.add_argument("--mode", choices=("gpu", "mcp"), required=True)
+    parser.add_argument("--mode", choices=("gpu", "mcp", "editor"), required=True)
     parser.add_argument("--gpu-samples", type=int, default=300)
-    parser.add_argument("--warmup", type=int, default=30)
+    parser.add_argument("--warmup", type=int)
+    parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--launches", type=int, default=5)
     parser.add_argument("--requests", type=int, default=100)
     parser.add_argument("--batch", type=int, default=20)
     parser.add_argument("--port", type=int, default=17779)
     args = parser.parse_args()
-    if min(args.gpu_samples, args.warmup, args.launches, args.requests, args.batch) < 1:
+    if args.warmup is None:
+        args.warmup = 120 if args.mode == "editor" else 30
+    if min(args.repeats, args.gpu_samples, args.warmup, args.launches, args.requests, args.batch) < 1:
         parser.error("sample, warmup, launch, request and batch counts must be positive")
     if not 1 <= args.port <= 65535:
         parser.error("port must be between 1 and 65535")
     if args.exe.is_absolute() or not args.exe.is_file() or not manifest(SCENES[0]).is_file():
         parser.error("run from the repository root with a relative path to the executable")
     OUTPUT.mkdir(parents=True, exist_ok=True)
+    if args.mode == "editor":
+        from editor_benchmark import compare
+        compare(args, OUTPUT, stats)
+        return
     command = [args.exe.as_posix(), "--headless", "--quiet", "--no-hot-reload",
                "--width", str(SIZE[0]), "--height", str(SIZE[1])]
     measure = benchmark_gpu if args.mode == "gpu" else benchmark_mcp

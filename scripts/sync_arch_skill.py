@@ -2,8 +2,8 @@
 
 import argparse
 from collections import Counter
-import os
-from pathlib import Path
+import subprocess
+from pathlib import Path, PurePosixPath
 import re
 import sys
 from uuid import uuid4
@@ -12,10 +12,6 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parent.parent
 SKILL = ROOT / ".agents/skills/vsb-architecture/SKILL.md"
 MARKERS = re.compile(rb"^<!-- AUTO-ARCH:(START|END) -->\r?$", re.MULTILINE)
-EXCLUDED = {
-    ".git", "build", ".vsb_cache", ".vs", "out", "node_modules", "__pycache__",
-    ".vsb", ".cache", ".idea", ".vscode", ".codex", ".cursor",
-}
 TEMP_PREFIX = ".sync-arch-"
 DESCRIPTIONS = {
     ".": "Engine configuration, documentation, and license.",
@@ -35,6 +31,7 @@ DESCRIPTIONS = {
     "experiments/hdri_data": "HDR texture and binary buffer example.",
     "experiments/hdri_data/assets": "HDR experiment textures and data.",
     "experiments/hello_sdf": "Minimal SDF ray marching example.",
+    "experiments/mrt_smoke": "Graphics writes HDR and LDR targets for compute composition.",
     "experiments/neural_sdf_train": "GPU training, Adam, signed distance field and isolines.",
     "shaders": "Shared shader sources.",
     "shaders/lib": "Differentiable Slang neural network primitives.",
@@ -70,19 +67,22 @@ def file_counts(files):
                      if counts[kind]) or "0 files"
 
 
-def raise_scan_error(error):
-    raise error
-
-
 def directory_tree():
-    for directory, children, files in os.walk(ROOT, onerror=raise_scan_error):
-        path = Path(directory)
-        children[:] = sorted(name for name in children if name not in EXCLUDED
-                             and not name.startswith("cmake-build-")
-                             and not (path / name).is_symlink()
-                             and (path / name).resolve() == path / name)
-        relative = path.relative_to(ROOT)
-        label = path.name.translate({10: r"\n", 13: r"\r", 9: r"\t"}) if relative.parts else "."
+    result = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "--cached", "--deduplicate", "-z"],
+        capture_output=True, check=True)
+    directories = {(): []}
+    for raw in result.stdout.split(b"\0"):
+        if not raw:
+            continue
+        path = PurePosixPath(raw.decode("utf-8"))
+        for parent in path.parents:
+            directories.setdefault(parent.parts, [])
+        directories[path.parent.parts].append(path.name)
+
+    for parts, files in sorted(directories.items()):
+        relative = PurePosixPath(*parts)
+        label = relative.name.translate({10: r"\n", 13: r"\r", 9: r"\t"}) if parts else "."
         description = DESCRIPTIONS.get(relative.as_posix(), "TODO: describe this module")
         yield f"{'  ' * len(relative.parts)}{label}/ — {file_counts(files)} — {description}"
 
@@ -123,7 +123,7 @@ def main():
             return 1
         write_skill(updated)
         return 0
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"sync_arch_skill: {error}", file=sys.stderr)
         return 1
 

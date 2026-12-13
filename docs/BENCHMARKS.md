@@ -2,7 +2,111 @@
 
 **All Release measurements on this page ran with `VK_LAYER_KHRONOS_validation` enabled and synchronization validation active.** The [Vulkan constructor](../src/rhi/VulkanContext.cpp) enables both in Release and Debug. A Release diagnostic run with `VK_LOADER_DEBUG=layer` exited with code `0`, and the loader printed `Insert instance layer "VK_LAYER_KHRONOS_validation"`. Timed runs disabled the loader's additional diagnostic logging.
 
-## Environment and reproduction
+## Editor comparison after Phase 5B
+
+The comparison uses the working tree based on `2584c53` with the frame probes in this change. The host was Windows x64 at 200 Hz with a Ryzen 7 8700G, AMD Radeon 780M Graphics, AMD driver 26.11.2 (LLPC), Vulkan SDK 1.4.363.1 and Khronos validation layer 1.4.363. The engine enables synchronization validation in both builds. The harness removes layer overrides including `VK_LAYER_ENABLES` and disables loader diagnostics during timing.
+
+Use Developer PowerShell x64, the SDK's `glslc` and `slangc`, and an unobstructed Windows desktop at 100% scaling. Leave the pointer idle while the harness operates Play. From the repository root run:
+
+```powershell
+cmake --preset debug
+cmake --build --preset debug
+cmake --preset release
+cmake --build --preset release
+python -B scripts/benchmark.py --mode editor --exe build/debug/virtualSandbox.exe
+python -B scripts/benchmark.py --mode editor --exe build/release/virtualSandbox.exe
+```
+
+Each command writes per-process CSV traces, JSON engine reports, `summary.json` and `tables.md` under `build/bench/<configuration>/`. The [driver](../scripts/editor_benchmark.py) starts each case in a new process with an isolated configuration. Automatic shader reload, capture, MCP polling and DOM inspection are off. Driver and OS caches remain warm. Three repetitions run sequentially in ImGui, RmlUi, headless order, reversing that order on the middle repetition.
+
+Both windows use 1280 × 720 drawable pixels and FIFO presentation. An isolated ImGui layout adjusts the two fixed dock sizes so both backends render `final` at **816 × 454**. The harness checks drawable and image extents and the actual swapchain mode. Headless uses the same image extent without a swapchain. PBR Edit settles for 60 frames before warmup. It normally reuses the final image while headless renders the full PBR graph on every step. The neural case starts from the bundled weights and uses the Play button in both windows. Headless advances directly. The harness aligns training runs by step.
+
+Each run discards 120 warmup frames and retains 300 frames, giving 900 observations per row. Use `--warmup`, `--gpu-samples` and `--repeats` to change those counts. FPS is the number of retained frames divided by their combined duration. Paired values are **p50/p95 in milliseconds**, using nearest rank on the pooled samples. CPU measures wall time between completed loop iterations, including input, UI, driver work and waits. GPU brackets the submitted command buffer with Vulkan timestamps, including window composition. Graph time covers only recorded experiment passes. A dash indicates no sample. VRAM is median reported device-local heap usage from `VK_EXT_memory_budget`, which may include shared memory on this integrated GPU. RSS is median process resident memory. Both are sampled every 30 frames.
+
+[FrameBenchmark](../src/rhi/FrameBenchmark.hpp) buffers bounded samples in memory when the harness sets `VSB_FRAME_CSV` for a finite standalone run. It reads timestamps after the existing fence and writes CSV after the loop. The trace also includes draw, slot wait and submit durations. The post-submit wait starts after `present` returns in a window. Wait / CPU divides summed wait time by summed frame time. GPU work can overlap host calls, so adding the GPU and wait columns would double count part of the interval.
+
+For RmlUi, Panels covers `RmlEditor::panels` in RmlWorkspace, DOM covers `ShellDocument::refresh` in RmlPanels, Layout covers the explicit layout and fit blocks, and Update covers context processing, including internal layout. Geometry covers document rendering. Vulkan measures host recording in `RmlVulkanRenderInterface::render`. Sum uses the per-frame sum of these non-overlapping intervals before calculating percentiles. The trace records why fit triggered an extra update with bit flags for layout changes (1), image size changes (2) and hidden images (4).
+
+### Debug
+
+| Scene | Mode | FPS | CPU ms | GPU ms | VRAM MiB | RSS MiB |
+|---|---|---:|---:|---:|---:|---:|
+| pbr_showcase | imgui | 200.0 | 4.991/5.314 | 0.623/0.676 | 101 | 166 |
+| pbr_showcase | rmlui | 96.8 | 9.837/17.054 | 0.512/0.560 | 100 | 164 |
+| pbr_showcase | headless | 604.7 | 1.554/2.111 | 0.537/0.545 | 36 | 108 |
+| neural_sdf_train | imgui | 200.0 | 4.981/5.405 | 1.206/1.578 | 37 | 203 |
+| neural_sdf_train | rmlui | 69.2 | 13.642/20.237 | 1.494/1.539 | 36 | 201 |
+| neural_sdf_train | headless | 562.2 | 1.710/2.376 | 0.953/0.957 | 36 | 141 |
+
+| Scene | Mode | Graph frames | Graph ms | Acquire ms | Present ms | Wait ms | Wait / CPU |
+|---|---|---:|---:|---:|---:|---:|---:|
+| pbr_showcase | imgui | 0 | — | 0.098/0.189 | 0.091/0.224 | 2.486/2.950 | 46.7% |
+| pbr_showcase | rmlui | 0 | — | 0.029/0.250 | 0.159/0.685 | 0.692/1.320 | 7.3% |
+| pbr_showcase | headless | 900 | 0.533/0.541 | 0.000/0.000 | 0.000/0.000 | 0.785/0.842 | 48.1% |
+| neural_sdf_train | imgui | 900 | 0.923/0.959 | 0.072/0.136 | 0.069/0.118 | 2.512/2.933 | 49.3% |
+| neural_sdf_train | rmlui | 900 | 0.954/0.959 | 0.132/0.201 | 0.190/0.377 | 1.698/2.401 | 12.7% |
+| neural_sdf_train | headless | 900 | 0.920/0.923 | 0.000/0.000 | 0.000/0.000 | 1.209/1.910 | 70.8% |
+
+| Scene | Panels | DOM | Layout | Update | Update 2 | Geometry | Vulkan | Sum | Double updates |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| pbr_showcase | 0.402/0.737 | 1.754/3.067 | 0.000/0.000 | 3.140/6.039 | 0.000/0.000 | 1.768/3.430 | 0.912/1.711 | 8.037/14.496 | 0 |
+| neural_sdf_train | 0.443/0.549 | 2.404/3.688 | 0.000/0.000 | 3.456/5.714 | 0.000/0.000 | 2.530/4.181 | 0.925/1.537 | 9.798/15.467 | 0 |
+
+### Release
+
+| Scene | Mode | FPS | CPU ms | GPU ms | VRAM MiB | RSS MiB |
+|---|---|---:|---:|---:|---:|---:|
+| pbr_showcase | imgui | 200.0 | 4.997/5.323 | 0.623/0.674 | 101 | 150 |
+| pbr_showcase | rmlui | 200.0 | 4.999/5.230 | 0.516/0.552 | 100 | 144 |
+| pbr_showcase | headless | 843.6 | 1.137/1.447 | 0.538/0.549 | 36 | 93 |
+| neural_sdf_train | imgui | 200.0 | 4.989/5.543 | 1.206/1.586 | 37 | 188 |
+| neural_sdf_train | rmlui | 200.0 | 4.962/5.459 | 1.195/1.500 | 36 | 182 |
+| neural_sdf_train | headless | 644.9 | 1.504/1.731 | 0.953/0.957 | 36 | 129 |
+
+| Scene | Mode | Graph frames | Graph ms | Acquire ms | Present ms | Wait ms | Wait / CPU |
+|---|---|---:|---:|---:|---:|---:|---:|
+| pbr_showcase | imgui | 0 | — | 0.093/0.197 | 0.112/0.195 | 4.041/4.465 | 80.2% |
+| pbr_showcase | rmlui | 0 | — | 0.036/0.154 | 0.092/0.176 | 3.053/3.559 | 59.5% |
+| pbr_showcase | headless | 900 | 0.534/0.545 | 0.000/0.000 | 0.000/0.000 | 0.754/0.801 | 64.0% |
+| neural_sdf_train | imgui | 900 | 0.922/0.957 | 0.086/0.157 | 0.106/0.137 | 3.830/4.436 | 76.8% |
+| neural_sdf_train | rmlui | 900 | 0.926/0.963 | 0.092/0.146 | 0.088/0.132 | 2.416/2.856 | 47.5% |
+| neural_sdf_train | headless | 900 | 0.920/0.923 | 0.000/0.000 | 0.000/0.000 | 1.223/1.310 | 80.9% |
+
+| Scene | Panels | DOM | Layout | Update | Update 2 | Geometry | Vulkan | Sum | Double updates |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| pbr_showcase | 0.054/0.074 | 0.219/0.274 | 0.000/0.000 | 0.015/0.526 | 0.000/0.000 | 0.082/0.383 | 0.945/1.269 | 1.490/2.214 | 0 |
+| neural_sdf_train | 0.051/0.058 | 0.261/0.309 | 0.000/0.000 | 0.506/0.605 | 0.000/0.000 | 0.264/0.407 | 0.717/1.036 | 1.831/2.254 | 0 |
+
+### Interpretation
+
+The two Release editors reach the 200 Hz FIFO ceiling on both workloads. This bounds visible throughput and leaves the uncapped difference unknown. In Debug the measured RmlUi CPU intervals total 8.04 ms at the median for PBR and 9.80 ms for Neural. Their Release medians fall to 1.49 and 1.83 ms. The biggest reductions come from context update, DOM refresh and document rendering. Vulkan recording still costs 0.95 and 0.72 ms respectively in Release. The earlier 47–55 FPS observation did not repeat under these conditions. The paired results point to a substantial Debug cost. They give no evidence of a persistent second layout pass.
+
+All 3,600 measured RmlUi frames had one context update. Each of the 12 complete RmlUi traces had two extra calls during setup, one with an initially hidden image and changed dimensions, and one following the viewport resize. Layout times below 0.0005 ms round to zero. The first context update includes internal layout work.
+
+[FrameRenderer](../src/rhi/FrameRenderer.cpp) waits on the submitted fence after presentation whenever an experiment is active, even on cached PBR frames. In Release, PBR waits of 4.04 ms (ImGui) and 3.05 ms (RmlUi) accompany GPU spans of 0.62 and 0.52 ms. Neural waits of 3.83 and 2.42 ms accompany GPU spans near 1.20 ms. A fence measures outstanding queue and presentation dependencies as well as execution. The mismatch is consistent with FIFO pacing and image availability. The timestamps alone cannot attribute all of the difference to a specific driver stage.
+
+For future work, trace acquire semaphore readiness and queue execution alongside the fence before estimating any throughput gain. The headless Neural case is a useful control because 80.9% of its Release wall time falls in the wait without presentation. Before attempting overlap, establish per-slot ownership of the mapped uniforms and descriptors that currently rely on completion, and account for training dependencies between frames. For UI work, profile Release Vulkan recording and the DOM changes that trigger expensive context updates.
+
+### Probe cost
+
+A separate PBR control alternated probes off/on, on/off and off/on in fresh 360-frame processes. The figures below are medians of the three CLI `avg_frame_ms` values per setting, including setup frames. This compares the same executable with `VSB_FRAME_CSV` absent and set. The small sample and run-to-run variation limit precision, especially under FIFO.
+
+| Build | Mode | Off (ms) | On (ms) | Observed difference (ms) |
+|---|---|---:|---:|---:|
+| Debug | RmlUi | 9.041 | 9.154 | +0.113 |
+| Debug | Headless | 1.584 | 1.593 | +0.009 |
+| Release | RmlUi | 5.025 | 5.025 | 0.000 |
+| Release | Headless | 1.141 | 1.168 | +0.027 |
+
+The largest relative difference was 2.4% on the short Release headless workload. No correction was subtracted from the frame tables.
+
+### Inspector check
+
+The [bloom shader](../experiments/pbr_showcase/bloom_blur.comp) declares a `vec2 direction`. The [pipeline](../experiments/pbr_showcase/pipeline.toml) supplies (1, 0) for `bloom_horizontal` and (0, 1) for `bloom`. [RmlBindings](../src/editor/RmlBindings.cpp) uses the reflected vector length. DOM snapshots at Inspector widths of 244 and 330 pixels exposed X and Y for each pass. Both controls fit horizontally at the default width. The missing Z field is consistent with the two-component uniform.
+
+## Historical headless and MCP measurements
+
+### Environment and reproduction
 
 The December 9, 2026 run used a local working tree based on `622e68c`, including unpublished ECS changes. To reproduce the figures, use a binary built from the audited revision. This repository contains the harness and the observed results.
 
@@ -25,7 +129,7 @@ python scripts/benchmark.py --exe build/release/virtualSandbox.exe --mode mcp
 
 The [harness](../scripts/benchmark.py) writes raw samples and summaries to `build/bench/gpu.json` and `build/bench/mcp.json`. It also saves startup reports and PNGs in that directory. Both modes exited with code `0`. Percentiles use the nearest-rank method, `ceil(p × n)`, with `p` expressed as a fraction. MCP mode defaults to `127.0.0.1:17779`. Use `--port` to choose another available port.
 
-## Per-pass GPU timestamps
+### Per-pass GPU timestamps
 
 Each experiment used one MCP stdio session. After the load frame and 30 warmup frames, the harness recorded 300 frames, requested one at a time without PNG output. Total GPU time spans the first to the last timestamp. Individual rows show the interval instrumented for each pass. The `init_particles` pass has `once = true` and runs at the start of `gpu_sim`, outside the sampling window.
 
@@ -39,7 +143,7 @@ Each experiment used one MCP stdio session. After the load frame and 30 warmup f
 | `gpu_sim` | `update_particles` | 0.259 | 0.269 | 0.279 |
 | `gpu_sim` | `tonemap` | 0.142 | 0.148 | 0.154 |
 
-## Host time and wall time
+### Host time and wall time
 
 Each value is the median of five fresh processes per experiment and mode. Each process starts, loads and compiles the experiment, renders one frame, writes a report, and exits. PNG mode also reads back and encodes the image. OS and driver caches remained in their normal state between launches.
 
@@ -52,7 +156,7 @@ Each value is the median of five fresh processes per experiment and mode. Each p
 | `gpu_sim` | Report | 3.073 | 600.07 |
 | `gpu_sim` | Report and PNG | 3.893 | 716.21 |
 
-## MCP loopback latency
+### MCP loopback latency
 
 Clients called `get_state` over direct TCP with one request in flight per client. Each client initialized its session, sent one warmup request, and timed 100 calls from sending the request to decoding the JSON-RPC response. For the loaded variant, an auxiliary client submitted successive 20-frame `gpu_sim` batches without PNGs. Each combination ran once. All 4,200 measured requests completed without errors or timeouts, and the engine returned `validation_errors: []`.
 
@@ -67,11 +171,11 @@ Clients called `get_state` over direct TCP with one request in flight per client
 
 The unloaded single-client run was close to the listener's polling interval. Active sockets can wake the transport before that interval ends. Attributing the difference between runs to polling, main-thread scheduling, or the OS would require instrumenting those stages and repeating the runs in a different order. [TcpControlServer.cpp](../src/control/TcpControlServer.cpp), [Engine.cpp](../src/rhi/Engine.cpp).
 
-## Reload recovery
+### Reload recovery
 
 Before the TCP runs, the harness copied `hello_sdf` to a temporary directory under `build/bench/`, inserted a deliberate error into the copy, and called `reload_experiment`. The engine returned a shader diagnostic and retained the experiment, its frame counter, and its passes. After restoring the file, the engine reloaded it and rendered frame `1` of the new instance without validation errors. This test covers recovery after a compilation error. Recovery from GPU device loss remains **unmeasured**.
 
-## From Debug configure to the first PNG
+### From Debug configure to the first PNG
 
 The same local tree was measured from a fresh build directory with the toolchain already installed. The first three stages took **65.978 s** to produce the PNG, including dependency downloads during configure. Repository cloning and SDK and Visual Studio installation were outside the measured interval.
 
@@ -90,6 +194,6 @@ cmake --build build/quickstart-verify
 
 All six invocations exited with code `0`. Both reports recorded `status: ok`, five frames, and empty shader and validation error arrays. The repeat reused downloaded sources, and Ninja rebuilt some SDL files.
 
-## Scope
+### Scope
 
 The figures come from one machine and one run per combination with Vulkan validation active. Headless measurements exclude ImGui composition and swapchain presentation. The TCP benchmark uses one experiment shared within one process. Wall times reflect the cache state at measurement time. The results apply to the workloads and resolutions in the tables.

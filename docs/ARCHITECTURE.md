@@ -22,6 +22,8 @@ An experiment frame waits for the GPU before reusing descriptors and UBOs that t
 
 A 2D pass reads scene world transforms and the orthographic camera. The CPU batcher sorts by layer and Z order, packs instances in bounded pages, and emits contiguous material and texture runs. The pass flushes each page before submission and reuses it after the experiment fence. Its vertex shader expands a procedural quad. Its fragment shader samples textures or evaluates analytic SDF coverage. A sampled compute target uses the same graph barrier path as other dependencies. The pass records timestamps alongside graphics and compute. [BatchRenderer2D.cpp](../src/sandbox/BatchRenderer2D.cpp), [Render2DPass.cpp](../src/sandbox/Render2DPass.cpp), [batch_2d.frag](../src/sandbox/batch_2d.frag).
 
+[mrt_smoke](../experiments/mrt_smoke/experiment.toml) exercises multiple render targets. The graphics pass writes RGBA16F and RGBA8 attachments together. The graph transitions both for a compute pass that combines them into the final image.
+
 ### Neural SDF compute
 
 [NeuralModel](../src/sandbox/NeuralModel.cpp) validates the VSBN byte stream without Vulkan. The binary upload retains the immutable staging copy. Each neural experiment owns its mutable GPU weights, Adam moments, partial gradients and summary. Rebuilding a candidate bypasses reuse of live weights. Play keeps the Edit experiment and its standalone history separate. Stop destroys temporary bindings after GPU completion and requests the standard reset copy and zero fills. A non-advancing first frame skips all training passes.

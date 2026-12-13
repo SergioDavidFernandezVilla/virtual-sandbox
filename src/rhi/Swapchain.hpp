@@ -11,6 +11,7 @@ public:
     VkResult present(std::uint32_t index) const;
 
     VkExtent2D extent{};
+    VkPresentModeKHR presentMode{};
     VkFormat format = VK_FORMAT_UNDEFINED;
     std::vector<VkImage> images;
     std::vector<VkImageView> views;
