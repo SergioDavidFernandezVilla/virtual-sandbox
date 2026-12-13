@@ -310,18 +310,18 @@ Recent projects and `standalone_layout.ini` are stored in the SDL preference dir
 
 | Capability | `--ui=imgui` (default) | `--ui=rmlui` (experimental) | `--headless` |
 |---|---|---|---|
-| Startup | Project Hub, `--run`, `--project` | Open directly with `--run` or `--project` | CLI render or MCP session |
+| Startup | Project Hub, `--run`, `--project` | Project Hub with templates and recent projects, direct `--run` and `--project` | CLI render or MCP session |
 | Window and presentation | SDL3, ImGui, Vulkan | SDL3, dynamic `vsb_rmlui` module, Vulkan | No SDL video, surface, swapchain or RmlUi module |
 | Workspace | Docking and saved layout | Split panels, reloadable RML/RCSS, optional DOM inspection | None |
-| Scene editing | Outliner, Inspector, undo/redo | Outliner, Inspector, reusable fields and undoable gestures | MCP `scene_command` |
-| Save a scene | Editor or MCP | MCP only | MCP |
+| Scene editing | Outliner, Inspector, undo/redo | Typed creation, rename, duplicate, reparent, components, asset references and undoable gestures | MCP `scene_command` |
+| Save a scene | Editor or MCP | File menu, Ctrl+S, Save As, pending changes dialog or MCP | MCP |
 | Viewport | Target selection, navigation, picking, guides and gizmos | Target selection and camera navigation | Final image readback |
 | Playback | Play, Pause, Step, Stop | Play, Pause, Step, Stop | Advance using frames or jobs |
-| Assets | Grid/list, assignment, instantiation and file operations | Browse, filter, preview thumbnails and open supported assets | Manifest resources and MCP metadata |
+| Assets | Grid/list, assignment, instantiation and file operations | Grid/list, filter, thumbnails, open, assign and instantiate | Manifest resources and MCP metadata |
 | Diagnostics | Console, shader errors, profiler and MCP job controls | Console, shader errors, GPU bars, neural loss chart and MCP status | Reports, MCP and optional telemetry |
 | Native MCP and captures | 15 tools, DrawImage | 15 tools, DrawImage | 15 tools, DrawImage and CLI PNG |
 
-Headless takes precedence over either UI selector. RmlUi loads its module only for an interactive window. The RmlUi Project Hub, in-editor scene saving and native Vulkan 3D guides and gizmos remain outside the Phase 5B feature set. Scene persistence via MCP uses `scene_command` with a single `save` operation in Edit. Play and Paused restrict mutation.
+Headless takes precedence over either UI selector. RmlUi loads its module only for an interactive window. RmlUi uses declarative path forms. New Scene (Ctrl+N) creates a file before editing. Open (Ctrl+O), Back to Project Hub and Exit offer Save, Discard or Cancel for modified scenes. Save As (Ctrl+Shift+S) accepts a new .vsb.toml destination. F2 renames the selection and Ctrl+D duplicates its subtree. The camera is global. Native Vulkan guides and gizmos remain outside this phase. Scene persistence via MCP uses `scene_command` with a single `save` operation in Edit. Play and Paused restrict mutation.
 
 ### Workspace tools
 

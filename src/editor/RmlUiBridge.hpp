@@ -15,7 +15,45 @@ union SDL_Event;
 namespace vsb::rml {
 using Handle = std::uintptr_t;
 inline constexpr Handle viewportTexture = std::numeric_limits<Handle>::max();
-inline constexpr std::array inspectedIds{"viewport-host",
+inline constexpr std::array inspectedIds{"workspace",
+                                         "project-hub",
+                                         "modal-unsaved-changes",
+                                         "btn-unsaved-save",
+                                         "btn-unsaved-discard",
+                                         "btn-unsaved-cancel",
+                                         "modal-form",
+                                         "form-confirm",
+                                         "form-cancel",
+                                         "form-path",
+                                         "form-pipeline",
+                                         "form-options",
+                                         "form-title",
+                                         "hub-create",
+                                         "hub-folder",
+                                         "hub-name",
+                                         "hub-open",
+                                         "hub-search",
+                                         "hub-results",
+                                         "hub-templates",
+                                         "template-detail",
+                                         "hub-error",
+                                         "save-error",
+                                         "file-exit",
+                                         "file-save",
+                                         "file-new",
+                                         "file-open",
+                                         "file-save-as",
+                                         "file-hub",
+                                         "file-menu",
+                                         "tree-types",
+                                         "tree-edit",
+                                         "btn-add-component",
+                                         "component-actions",
+                                         "asset-open",
+                                         "asset-create",
+                                         "asset-assign",
+                                         "dirty-title",
+                                         "viewport-host",
                                          "viewport-image",
                                          "btn-play",
                                          "btn-pause",
@@ -116,55 +154,55 @@ struct Model {
     Size image;
     Mode mode = Mode::edit;
     bool busy = false;
-    const Panels* panels = nullptr;
-    UiTimings* timings = nullptr;
+    const Panels *panels = nullptr;
+    UiTimings *timings = nullptr;
 };
 
 class RenderHost {
-public:
+  public:
     virtual ~RenderHost() = default;
     virtual Handle compile(std::span<const Vertex> vertices, std::span<const int> indices) = 0;
     virtual void releaseGeometry(Handle handle) = 0;
-    virtual void draw(Handle geometry, Handle texture, Point translation, const Rect* scissor) = 0;
+    virtual void draw(Handle geometry, Handle texture, Point translation, const Rect *scissor) = 0;
     virtual Handle generate(std::span<const std::uint8_t> rgba, Size size) = 0;
-    virtual Handle load(std::string_view path, Size& size) = 0;
+    virtual Handle load(std::string_view path, Size &size) = 0;
     virtual void releaseTexture(Handle handle) = 0;
 };
 
 class SystemHost {
-public:
+  public:
     virtual ~SystemHost() = default;
-    virtual RenderHost& renderer() = 0;
+    virtual RenderHost &renderer() = 0;
     virtual double elapsed() const = 0;
     virtual void cursor(Cursor shape) = 0;
     virtual void textInput(bool active) = 0;
     virtual std::string clipboard() = 0;
-    virtual void clipboard(const char* text) = 0;
+    virtual void clipboard(const char *text) = 0;
     virtual void log(bool error, std::string_view text) = 0;
     virtual void edit(Edit) {}
-    virtual Handle thumbnail(std::string_view, float&) { return 0; }
+    virtual Handle thumbnail(std::string_view, float &) { return 0; }
     virtual void action(Action action) = 0;
     virtual void select(std::string_view target) = 0;
     virtual void camera(Point delta, bool pan, float wheel) = 0;
 };
 
 class Document {
-public:
+  public:
     virtual void destroy() noexcept = 0;
     virtual void dimensions(Size pixels, Point density, float scale) = 0;
-    virtual void process(const SDL_Event& event, unsigned modifiers) = 0;
+    virtual void process(const SDL_Event &event, unsigned modifiers) = 0;
     virtual void suspend() = 0;
-    virtual void update(const Model& model) = 0;
+    virtual void update(const Model &model) = 0;
     virtual std::span<const std::string> ids() const = 0;
     virtual void render() = 0;
-    virtual DomElement inspect(const char* id) const = 0;
+    virtual DomElement inspect(const char *id) const = 0;
     virtual bool resizing() const = 0;
     virtual unsigned revision() const = 0;
 
-protected:
+  protected:
     ~Document() = default;
 };
 
-using CreateDocument = Document* (*)(SystemHost*, const char*);
-inline constexpr const char* createDocumentSymbol = "vsbCreateRmlDocument";
+using CreateDocument = Document *(*)(SystemHost *, const char *);
+inline constexpr const char *createDocumentSymbol = "vsbCreateRmlDocument";
 } // namespace vsb::rml

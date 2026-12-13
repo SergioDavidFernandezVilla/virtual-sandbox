@@ -6,19 +6,23 @@ namespace vsb::rml {
 namespace {
 int mouseButton(unsigned button) {
     switch (button) {
-    case SDL_BUTTON_LEFT: return 0;
-    case SDL_BUTTON_RIGHT: return 1;
-    case SDL_BUTTON_MIDDLE: return 2;
-    default: return -1;
+    case SDL_BUTTON_LEFT:
+        return 0;
+    case SDL_BUTTON_RIGHT:
+        return 1;
+    case SDL_BUTTON_MIDDLE:
+        return 2;
+    default:
+        return -1;
     }
 }
-}
+} // namespace
 
 bool ShellDocument::pointerOnViewport() const {
     if (!active_.empty() || system_.editing() || split_ != Split::none || !image_.contains(pointer_.x, pointer_.y))
         return false;
-    const auto* host = element("viewport-host");
-    for (auto* hovered = context_->GetHoverElement(); hovered; hovered = hovered->GetParentNode())
+    const auto *host = element("viewport-host");
+    for (auto *hovered = context_->GetHoverElement(); hovered; hovered = hovered->GetParentNode())
         if (hovered == host)
             return true;
     return false;
@@ -28,7 +32,8 @@ void ShellDocument::move(Point position, int modifiers) {
     const Point previous = pointer_;
     pointer_ = position;
     context_->ProcessMouseMove(static_cast<int>(position.x), static_cast<int>(position.y), modifiers);
-    if (scrub(previous.x,modifiers)) return;
+    if (scrub(previous.x, modifiers))
+        return;
     if (split_ != Split::none) {
         if (split_ == Split::left)
             splits_.left = splitStart_ + (position.x - splitPress_.x) / scale_;
@@ -44,7 +49,7 @@ void ShellDocument::move(Point position, int modifiers) {
     }
 }
 
-void ShellDocument::process(const SDL_Event& event, unsigned sdlModifiers) {
+void ShellDocument::process(const SDL_Event &event, unsigned sdlModifiers) {
     const auto modifiers = RmlSdlSystemInterface::modifiers(sdlModifiers);
     switch (event.type) {
     case SDL_EVENT_MOUSE_MOTION:
@@ -56,8 +61,9 @@ void ShellDocument::process(const SDL_Event& event, unsigned sdlModifiers) {
         if (button < 0)
             break;
         if (button == 0) {
-            const auto* hovered = context_->GetHoverElement();
-            if(press(hovered)) break;
+            const auto *hovered = context_->GetHoverElement();
+            if (press(hovered))
+                break;
             const auto current = layout(size_, scale_, splits_);
             splitPress_ = pointer_;
             if (hovered == element("split-left")) {
@@ -79,7 +85,8 @@ void ShellDocument::process(const SDL_Event& event, unsigned sdlModifiers) {
     case SDL_EVENT_MOUSE_BUTTON_UP: {
         move({event.button.x * density_.x, event.button.y * density_.y}, modifiers);
         const int button = mouseButton(event.button.button);
-        if(button==0 && release())break;
+        if (button == 0 && release())
+            break;
         if (button >= 0)
             context_->ProcessMouseButtonUp(button, modifiers);
         if (button == 0 && split_ != Split::none) {
@@ -101,6 +108,14 @@ void ShellDocument::process(const SDL_Event& event, unsigned sdlModifiers) {
         break;
     }
     case SDL_EVENT_KEY_DOWN:
+        if (!event.key.repeat && !typing_ && formKey(event.key.key, modifiers))
+            break;
+        if (data_.unsaved)
+            break;
+        if (!form_.empty()) {
+            context_->ProcessKeyDown(RmlSdlSystemInterface::key(event.key.key), modifiers);
+            break;
+        }
         if (key(event.key.key, modifiers, event.key.repeat))
             break;
         if (!system_.editing() && !event.key.repeat && event.key.key == SDLK_R && (modifiers & Rml::Input::KM_CTRL)) {
@@ -113,7 +128,14 @@ void ShellDocument::process(const SDL_Event& event, unsigned sdlModifiers) {
         context_->ProcessKeyUp(RmlSdlSystemInterface::key(event.key.key), modifiers);
         break;
     case SDL_EVENT_TEXT_INPUT:
-        if(typing_) {if(replace_){input_.clear();replace_=false;} input_+=event.text.text;break;}
+        if (typing_) {
+            if (replace_) {
+                input_.clear();
+                replace_ = false;
+            }
+            input_ += event.text.text;
+            break;
+        }
         context_->ProcessTextInput(Rml::String(event.text.text));
         break;
     case SDL_EVENT_WINDOW_MOUSE_LEAVE:
@@ -135,14 +157,14 @@ void ShellDocument::suspend() {
     context_->ProcessMouseLeave();
 }
 
-void ShellDocument::ProcessEvent(Rml::Event& event) {
+void ShellDocument::ProcessEvent(Rml::Event &event) {
     if (event.GetId() == Rml::EventId::Change) {
-        auto* target = static_cast<Rml::ElementFormControlSelect*>(element("view-target"));
+        auto *target = static_cast<Rml::ElementFormControlSelect *>(element("view-target"));
         const auto value = target->GetValue();
         if (!value.empty())
             host_.select(value);
     } else {
-        for (auto* node = event.GetTargetElement(); node; node = node->GetParentNode())
+        for (auto *node = event.GetTargetElement(); node; node = node->GetParentNode())
             if (!node->GetId().empty()) {
                 click(*node);
                 break;
@@ -150,19 +172,30 @@ void ShellDocument::ProcessEvent(Rml::Event& event) {
     }
 }
 
-void ShellDocument::click(Rml::Element& node) {
+void ShellDocument::click(Rml::Element &node) {
+    if (data_.unsaved && !node.GetId().starts_with("btn-unsaved-"))
+        return;
+    if (!data_.unsaved && !form_.empty()) {
+        auto *parent = &node;
+        while (parent && parent != element("modal-form"))
+            parent = parent->GetParentNode();
+        if (!parent)
+            return;
+    }
     if (node.HasAttribute("disabled"))
         return;
-    const auto& id = node.GetId();
-    constexpr std::pair<std::string_view, Action> transport[]{
-        {"btn-play", Action::play}, {"btn-pause", Action::pause}, {"btn-step", Action::step},
-        {"btn-stop", Action::stop}, {"file-exit", Action::exit}};
-    for (const auto& [name, action] : transport)
+    const auto &id = node.GetId();
+    constexpr std::pair<std::string_view, Action> transport[]{{"btn-play", Action::play},
+                                                              {"btn-pause", Action::pause},
+                                                              {"btn-step", Action::step},
+                                                              {"btn-stop", Action::stop},
+                                                              {"file-exit", Action::exit}};
+    for (const auto &[name, action] : transport)
         if (id == name)
             host_.action(action);
 
-    auto* file = element("file-exit");
-    auto* view = element("reload-ui");
+    auto *file = element("file-menu");
+    auto *view = element("reload-ui");
     const bool openFile = id == "menu-file" && !file->IsClassSet("open");
     const bool openView = id == "menu-view" && !view->IsClassSet("open");
     file->SetClass("open", openFile);
@@ -170,6 +203,7 @@ void ShellDocument::click(Rml::Element& node) {
     if (id == "reload-ui")
         reloadRequested_ = true;
 
+    formClick(id);
     panelClick(id);
 }
-}
+} // namespace vsb::rml

@@ -26,9 +26,10 @@ void RmlEditor::syncScene() {
         folder_.clear();
         asset_.clear();
         scene_.assets.reset();
-        index_.request(root);
+        if (!root.empty())
+            index_.request(root);
     }
-    if (auto list = index_.take()) {
+    if (auto list = index_.take(); list && !root.empty()) {
         scene_.assets = list;
         if (!list->folders.contains(folder_))
             folder_.clear();
@@ -51,12 +52,7 @@ void RmlEditor::apply(const Edit& e) {
         }
         asset_ = file;
         if (e.op == Op::open && (assetKind(file) == AssetKind::scene || file.filename() == "experiment.toml")) {
-            if (doc && bus.dirty_since_save())
-                throw std::logic_error("Save the scene through MCP before loading another asset.");
-            if (runtime_.load(checkedAsset(scene_.assetRoot, file))) {
-                scene_.standalone.reset();
-                syncScene();
-            }
+            workflow({Op::workflow, "asset-open", {}, e.generation, e.listing, e.id});
         }
         return;
     }

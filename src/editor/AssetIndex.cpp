@@ -121,6 +121,11 @@ void AssetIndex::run(std::stop_token stop) {
                 scan = scan_.get_token();
             }
             std::stop_callback shutdown(stop, [source = scan_]() mutable { source.request_stop(); });
+            if (root.empty()) {
+                watcher = {};
+                deadline = reconcile = Clock::time_point::max();
+                continue;
+            }
             auto result = std::make_shared<AssetListing>(scanAssets(root, scan));
             if (seen != revision_) continue;
             if (stop.stop_requested()) break;

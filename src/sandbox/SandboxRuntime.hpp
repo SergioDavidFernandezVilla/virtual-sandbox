@@ -25,6 +25,7 @@ public:
     std::uint64_t generation() const { return generation_; }
     Experiment& experiment() { return *current_; }
     const std::filesystem::path& path() const { return scene_ ? scene_->path : manifestPath_; }
+    void refreshSceneWatch() { if (activeManifest_ && scene_) watch(*activeManifest_, true); }
     SceneDocument* scene() { return scene_.get(); }
     bool resize(VkExtent2D extent);
     const CompiledShaders& compiledShaders() const { return compiled_; }

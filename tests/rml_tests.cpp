@@ -140,6 +140,30 @@ void domCase(const char* path) {
 
 int main(int argc, char** argv) {
     try {
+        if(argc==3 && std::string_view(argv[1])=="workflow"){
+            Host host;
+            ShellDocument document(host,argv[2]);
+            Panels data;
+            Model model{};
+            model.panels=&data;
+            data.hub=true;
+            document.update(model);
+            check(document.inspect("project-hub").visible && document.inspect("hub-create").visible,"Hub");
+            check(!document.inspect("viewport-image").visible,"Hub viewport");
+            UiTimings timings;
+            model.timings=&timings;
+            document.update(model);
+            check(timings.updates==1,"stable Hub");
+            data.hub=false;
+            data.unsaved=true;
+            document.update(model);
+            for(auto id:{"modal-unsaved-changes","btn-unsaved-save","btn-unsaved-discard","btn-unsaved-cancel"})
+                check(document.inspect(id).visible,id);
+            timings={};
+            document.update(model);
+            check(timings.updates==1,"stable modal");
+            return 0;
+        }
         if (argc != 2)
             throw std::runtime_error("Expected layout or the RML asset root");
         if (std::string_view(argv[1]) == "layout")
