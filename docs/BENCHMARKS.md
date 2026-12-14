@@ -2,7 +2,44 @@
 
 **All Release measurements on this page ran with `VK_LAYER_KHRONOS_validation` enabled and synchronization validation active.** The [Vulkan constructor](../src/rhi/VulkanContext.cpp) enables both in Release and Debug. A Release diagnostic run with `VK_LOADER_DEBUG=layer` exited with code `0`, and the loader printed `Insert instance layer "VK_LAYER_KHRONOS_validation"`. Timed runs disabled the loader's additional diagnostic logging.
 
-## Editor comparison after Phase 5B
+## Phase 5C.3 · Single RmlUi editor, Release
+
+Measured on Windows x64 with AMD Radeon 780M Graphics and FIFO at 200 Hz. The engine enabled synchronization validation. The harness cleared `VK_LAYER_ENABLES` and other layer overrides. No loader diagnostics, MCP polling, inspection or screenshots ran during timing.
+
+```powershell
+cmake --preset release
+cmake --build --preset release
+python -B scripts/benchmark.py --mode editor --exe build/release/virtualSandbox.exe
+```
+
+The harness alternates the default window and `--headless` across three repetitions. Each fresh process uses isolated configuration. The 1280 × 720 window displays an 816 × 454 image. Headless renders at the same image extent. PBR Edit keeps the default Vulkan guides enabled with no selection. It reuses the clean scene image and composites guides each frame. Neural Play starts through the transport action after 60 setup frames using `VSB_BENCH_PLAY` with the frame probe. The harness aligns neural samples by training step.
+
+After discarding 120 warmup frames, each run contributes 300 frames. Pairs are pooled p50/p95 in milliseconds, memory values are medians and FPS uses total retained wall time. Each window recorded exactly one DOM update per retained frame. The initial layout can require an extra update before measurement. The FIFO ceiling limits the windowed FPS comparison. Headless PBR executes the full graph every frame.
+
+| Scene | Mode | FPS | CPU ms | GPU ms | VRAM MiB | RSS MiB |
+|---|---|---:|---:|---:|---:|---:|
+| pbr_showcase | rmlui | 200.0 | 5.019/5.455 | 0.651/0.716 | 100 | 154 |
+| pbr_showcase | headless | 827.6 | 1.163/1.456 | 0.540/0.563 | 36 | 95 |
+| neural_sdf_train | rmlui | 200.0 | 5.002/5.412 | 1.192/1.555 | 36 | 194 |
+| neural_sdf_train | headless | 764.3 | 1.278/1.521 | 0.773/0.867 | 36 | 131 |
+
+| Scene | Mode | Graph frames | Graph ms | Acquire ms | Present ms | Wait ms | Wait / CPU |
+|---|---|---:|---:|---:|---:|---:|---:|
+| pbr_showcase | rmlui | 0 | — | 0.036/0.203 | 0.134/0.214 | 2.790/3.473 | 54.6% |
+| pbr_showcase | headless | 900 | 0.536/0.559 | 0.000/0.000 | 0.000/0.000 | 0.759/0.853 | 63.6% |
+| neural_sdf_train | rmlui | 900 | 0.922/0.951 | 0.103/0.160 | 0.128/0.188 | 2.051/2.672 | 40.9% |
+| neural_sdf_train | headless | 900 | 0.742/0.836 | 0.000/0.000 | 0.000/0.000 | 1.001/1.110 | 77.0% |
+
+| Scene | Panels | DOM | Layout | Update | Update 2 | Geometry | Vulkan | Sum | Double updates |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| pbr_showcase | 0.063/0.094 | 0.221/0.285 | 0.000/0.000 | 0.049/0.097 | 0.000/0.000 | 0.132/0.239 | 1.030/1.326 | 1.544/1.946 | 0 |
+| neural_sdf_train | 0.052/0.066 | 0.217/0.258 | 0.000/0.000 | 0.492/0.661 | 0.000/0.000 | 0.344/0.467 | 0.867/1.326 | 2.021/2.445 | 0 |
+
+Separate Release checks with `tests/editor_rmlui_viewport.py` measured **100, 100, 100 MiB** after three Hub → Workspace → Reload UI cycles. `tests/editor_rmlui_workflows.py` recorded 36 MiB and zero borrowed descriptors at each of four Hub returns. Neural Play held 36 MiB across the two-second panel check. These are device-local heap samples. The validation reports for the twelve timed processes and the editor checks contained zero validation errors. The harness writes per-process CSV and JSON, `summary.json` and `tables.md` under `build/bench/release/`.
+
+## Historical migration reference · Route C (Ruta C), Phase 5B
+
+The following comparison and its commands describe the earlier two-editor checkout. Use the current baseline above for reproduction on the single-editor build.
 
 The comparison uses the working tree based on `2584c53` with the frame probes in this change. The host was Windows x64 at 200 Hz with a Ryzen 7 8700G, AMD Radeon 780M Graphics, AMD driver 26.11.2 (LLPC), Vulkan SDK 1.4.363.1 and Khronos validation layer 1.4.363. The engine enables synchronization validation in both builds. The harness removes layer overrides including `VK_LAYER_ENABLES` and disables loader diagnostics during timing.
 

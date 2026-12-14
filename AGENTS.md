@@ -9,8 +9,8 @@ C++20, Vulkan 1.3, target `virtualSandbox`, namespace `vsb`.
 - `src/core/` contains the CLI, reverse-Z camera, JSON reporting, and LIFO destruction.
 - `src/rhi/` owns GPU objects, synchronization, presentation, and readback.
 - `src/control/` contains the MCP protocol, stdio and local TCP transports, and the queue to the main thread.
-- `src/editor/` contains the ImGui Project Hub, ImGui and RmlUi workspaces, projects, and file operations.
-- `src/scene/` isolates EnTT, hierarchy, TOML, picking, and undo/redo from ImGui and Vulkan.
+- `src/editor/` contains the RmlUi Project Hub, Workspace, native viewport gestures, projects and file operations.
+- `src/scene/` isolates EnTT, hierarchy, TOML, picking, and undo/redo from RmlUi and Vulkan.
 - `src/sandbox/` contains reflection, compute and graphics passes, simulation, glTF loading, textures, and binary buffers.
 - `experiments/` contains manifests and shaders. See [SANDBOX_SPEC.md](SANDBOX_SPEC.md) to create an experiment.
 - `cmake/Dependencies.cmake` pins dependency versions.
@@ -40,14 +40,14 @@ Get-Content build/m3_sim.json, build/m3_gltf.json
 All four tests should exit with code 0, report `status: ok` and `validation_errors: []`, and write a valid PNG. Experiment runs should also report `shader_errors: []` and produce non-uniform images.
 Use the `release` preset for both CMake commands when building Release.
 
-CTest registers 34 tests per configuration, including CPU, GPU, MCP and RmlUi document tests. Run `ctest --test-dir build/debug --output-on-failure` and repeat for `build/release`. Follow the [full regression commands](README.md#tests-and-benchmarks) for PBR, neural training, playback, visibility, DOM inspection, headless isolation and exact RGBA comparisons. Use a visible 96 DPI Windows desktop for interactive tests.
+CTest registers 42 tests per configuration, including CPU, GPU, MCP and RmlUi document tests. Run `ctest --test-dir build/debug --output-on-failure` and repeat for `build/release`. Follow the [full regression commands](README.md#tests-and-benchmarks) for PBR, neural training, playback, visibility, DOM inspection, headless isolation and exact RGBA comparisons. Use a visible 96 DPI Windows desktop for interactive tests.
 
 ## Editor and projects
 
-- The default `--ui=imgui` opens the Project Hub without arguments. Use `--ui=rmlui --run <toml>` or `--ui=rmlui --project <dir>` for the experimental module. Save RmlUi scene edits through MCP. `--project <dir>` opens the project Workspace, and `--run <toml>` opens a standalone Workspace.
+- Start the RmlUi Project Hub without arguments. Open the Workspace with `--run <toml>` or `--project <dir>`. Save scenes through File, Ctrl+S or MCP. The optional `--ui=rmlui` alias is accepted for compatibility. Other selectors fail.
 - Use `--create-project <dir> --name "My Project" --template sdf_lab` to create a project from the CLI. `--project <dir> --headless` renders its default experiment.
 - Use `--config-dir <dir>` to isolate recent projects and the standalone layout. Run `ctest --test-dir build/debug --output-on-failure` to test projects and file operations.
-- Both backends sample DrawImage with their own descriptors. Release the descriptor before replacing the image and keep the DrawImage readback path for captures.
+- Vulkan overlays default to on in Edit and hide during playback. RmlUi samples a private per-slot composite when guides are visible. Release borrowed descriptors before replacing views. Captures always read DrawImage.
 
 ## Live control
 
@@ -70,7 +70,7 @@ CTest registers 34 tests per configuration, including CPU, GPU, MCP and RmlUi do
 - Give each file one responsibility and keep it below roughly 250–300 lines.
 - Preserve dynamic rendering and Synchronization2. Use DrawImage in windowed mode as well.
 - Preserve the 32-byte `Globals` and 288-byte `Camera` layouts. Depth-enabled graphics passes use reverse-Z.
-- Headless mode skips SDL video, the surface, the swapchain and loading the RmlUi module for either UI selector. Keep console output quiet with `--quiet`.
+- Headless mode skips SDL video, the surface, the swapchain and loading the RmlUi module even with the compatibility alias. Keep console output quiet with `--quiet`.
 - Preserve the report schema for runs without `--run`. With `--run`, include per-pass timings and structured shader or manifest errors.
 - Wait for the GPU before destroying resources and release dependencies in reverse order.
 

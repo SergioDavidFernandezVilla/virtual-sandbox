@@ -6,20 +6,14 @@ import sys
 import tempfile
 import time
 
-import editor_rmlui_smoke as smoke
-from editor_play import user
-from editor_rmlui_smoke import wait
+from rml_driver import run
+from rml_driver import wait
 from pbr_smoke import ROOT, SHOWCASE, render, gray_png
 from render_smoke import pixels
 
 
 def ctrl(window, key):
-    user.keybd_event(17, 0, 0, 0)
-    try:
-        window.key(ord(key))
-    finally:
-        user.keybd_event(17, 0, 2, 0)
-    time.sleep(.15)
+    window.key(ord(key), ctrl=True)
 
 
 def exercise(window, client, assets, output, neural):
@@ -124,6 +118,15 @@ def exercise(window, client, assets, output, neural):
         assert frame[ty+22][4*(tx+18):4*(tx+19)] == bytes([150, 150, 150, 255])
         x, y, w, h = node("viewport-image")["rect"]
         expected = render(EXE, output, "effective", SHOWCASE / "scene.vsb.toml", (w, h))
+        assert window.dom()["viewport"]["overlays"]
+        clean = output / "clean.png"
+        client.call("step_and_capture", frames=4, reset_sim=True, out=str(clean))
+        assert pixels(clean)[2] == expected
+        window.click("viewport-overlays")
+        wait(window.dom, lambda d: not d["viewport"]["overlays"])
+        window.shot(output / "hidden.png")
+        frame = pixels(output / "hidden.png")[2]
+        window.click("viewport-overlays")
         assert [row[4*x:4*(x+w)] for row in frame[y:y+h]] == expected
         print("Exact viewport RGBA", w, h, flush=True)
         initial = state()
@@ -194,9 +197,8 @@ def exercise(window, client, assets, output, neural):
 
 if __name__ == "__main__":
     EXE = Path(sys.argv[1]).resolve()
-    out = ROOT / "build/phase5b-evidence"
-    out.mkdir(exist_ok=True)
-    smoke.exercise = exercise
+    out = ROOT / "build/phase5b-evidence" / EXE.parent.name
+    out.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=out, prefix="Assets with spaces ") as temp:
         folder = Path(temp) / "pbr_showcase"
         shutil.copytree(SHOWCASE, folder)
@@ -204,13 +206,16 @@ if __name__ == "__main__":
         shutil.copy2(ROOT / "experiments/hdri_data/assets/studio.hdr", folder)
         (folder / "gray.png").write_bytes(gray_png(150))
         shutil.copy2(ROOT / "experiments/hdri_data/assets/albedo.png", folder)
-        smoke.run(EXE, out, "pbr_showcase", folder / "scene.vsb.toml")
-    smoke.run(EXE, out, "neural_sdf_train", ROOT / "experiments/neural_sdf_train/experiment.toml")
-    for name, expected in [
-        ("render_2d_smoke", "35b75ece6dfe6d7d1651a55561187c4836231461348503b25034ee766b654a03"),
-        ("pbr_showcase", "788e0a0849858c016f326a4e47d30e303f52c9ac2c0fc301cf260fe0bf7104b7"),
-    ]:
-        rows = render(EXE, out, name + "-frame4", ROOT / "experiments" / name / "scene.vsb.toml", (697, 456))
-        digest = hashlib.sha256(b"".join(rows)).hexdigest()
-        print(name, digest)
-        assert digest == expected
+        run(EXE, out, "pbr_showcase", folder / "scene.vsb.toml", exercise)
+    run(EXE, out, "neural_sdf_train", ROOT / "experiments/neural_sdf_train/experiment.toml", exercise)
+    with tempfile.TemporaryDirectory(dir=out) as folder:
+        isolated = Path(shutil.copy2(EXE, folder))
+        assert not list(Path(folder).glob("*.dll"))
+        for name, expected in [
+            ("render_2d_smoke", "35b75ece6dfe6d7d1651a55561187c4836231461348503b25034ee766b654a03"),
+            ("pbr_showcase", "788e0a0849858c016f326a4e47d30e303f52c9ac2c0fc301cf260fe0bf7104b7"),
+        ]:
+            rows = render(isolated, out, name + "-frame4", ROOT / "experiments" / name / "scene.vsb.toml", (697, 456))
+            digest = hashlib.sha256(b"".join(rows)).hexdigest()
+            print(name, digest)
+            assert digest == expected

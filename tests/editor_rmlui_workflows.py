@@ -9,9 +9,9 @@ import tempfile
 import time
 import tomllib
 
-from editor_play import find_window, user
+from rml_driver import find_window, user
 from editor_rmlui_panels import ctrl
-from editor_rmlui_smoke import Window, wait
+from rml_driver import Window, wait
 from pbr_smoke import ROOT, gray_png, validation_env, validation_log
 
 
@@ -28,17 +28,8 @@ def exercise(win, folder, out):
         click(name)
         ctrl(win, "A")
         value = value.relative_to(folder.parent).as_posix() if isinstance(value, Path) else value
-        for i, ch in enumerate(value):
-            code = user.VkKeyScanW(ord(ch))
-            assert code != -1
-            if code & 256:
-                user.keybd_event(16, 0, 0, 0)
-            user.keybd_event(code & 255, 0, 0, 0)
-            user.keybd_event(code & 255, 0, 2, 0)
-            if code & 256:
-                user.keybd_event(16, 0, 2, 0)
-            # Synchronize each keystroke with the published DOM, including slow Debug frames.
-            wait(lambda: win.node(name)["text"], lambda text: text == value[:i + 1])
+        win.send(dict(type="text", text=value))
+        wait(lambda: win.node(name)["text"], lambda text: text == value)
 
     def shot(name):
         win.mouse((2, 2))
@@ -61,7 +52,7 @@ def exercise(win, folder, out):
         wait(lambda: win.dom()["hub"], bool)
 
     def workspace():
-        wait(lambda: win.node("viewport-image")["visible"], bool)
+        win.ready()
 
     hub()
     assert win.size() == (1280, 720)
@@ -215,22 +206,14 @@ def run(exe, out):
     with tempfile.TemporaryDirectory(prefix="Rml projects ", dir=out) as tmp:
         folder = Path(tmp)
         snapshot = folder / "dom.json"
-        env = dict(validation_env(), VSB_RML_INSPECT=str(snapshot))
-        cmd = [exe, "--ui=rmlui", "--width", "1280", "--height", "720",
+        env = dict(validation_env(), VSB_RML_INPUT=str(snapshot.with_suffix(".input")), VSB_RML_INSPECT=str(snapshot))
+        cmd = [exe, "--width", "1280", "--height", "720",
                "--config-dir", folder, "--report", report, "--quiet"]
-        cursor = w.POINT()
-        user.GetCursorPos(c.byref(cursor))
         with log.open("w") as stream, subprocess.Popen(cmd, cwd=folder.parent, env=env, stdout=stream,
                 stderr=stream, creationflags=subprocess.CREATE_NO_WINDOW) as app:
             try:
                 hwnd = find_window(app)
                 assert user.GetDpiForWindow(hwnd) == 96
-                if user.GetForegroundWindow() != hwnd:
-                    user.ShowWindow(hwnd, 6)
-                    time.sleep(.12)
-                    user.ShowWindow(hwnd, 9)
-                    user.SetForegroundWindow(hwnd)
-                assert user.GetForegroundWindow() == hwnd
                 win = Window(hwnd, snapshot)
                 exercise(win, folder, out)
                 assert app.wait(timeout=15) == 0
@@ -241,7 +224,6 @@ def run(exe, out):
                                     str(hwnd), out / "failed.png"], cwd=ROOT, creationflags=subprocess.CREATE_NO_WINDOW)
                 raise
             finally:
-                user.SetCursorPos(cursor.x, cursor.y)
                 if app.poll() is None:
                     app.kill()
     validation_log(log)
@@ -252,4 +234,4 @@ def run(exe, out):
 
 if __name__ == "__main__":
     run(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve() if len(sys.argv) > 2
-        else ROOT / "build/5c-workflows")
+        else ROOT / "build/5c-workflows" / Path(sys.argv[1]).resolve().parent.name)

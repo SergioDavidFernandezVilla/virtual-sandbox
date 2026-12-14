@@ -270,8 +270,8 @@ def main():
         parser.error("run from the repository root with a relative path to the executable")
     OUTPUT.mkdir(parents=True, exist_ok=True)
     if args.mode == "editor":
-        from editor_benchmark import compare
-        compare(args, OUTPUT, stats)
+        from editor_benchmark import benchmark_editor
+        benchmark_editor(args, OUTPUT, stats)
         return
     command = [args.exe.as_posix(), "--headless", "--quiet", "--no-hot-reload",
                "--width", str(SIZE[0]), "--height", str(SIZE[1])]

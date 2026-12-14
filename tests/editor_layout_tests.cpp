@@ -1,5 +1,6 @@
 #include "editor/EditorLayout.hpp"
 #include "scene/CommandBus.hpp"
+#include "editor/RmlLayout.hpp"
 #include <stdexcept>
 
 namespace {
@@ -10,30 +11,13 @@ void require(bool value) {
 
 int main() {
     using namespace vsb;
-    AssetView assets;
-    require(assets.columns(10,1)==1 && assets.columns(408,1)==4 && assets.columns(408,2)==2);
-    assets.card = 180;
-    require(assets.columns(408,1)==2);
-    assets.grid = false;
-    require(assets.columns(408,1)==1);
-    assets.grid = true;
-    require(assets.columns(408,1)==2);
-    const auto chain = crumbs("experiments","experiments/My Scene/models");
-    require(chain.size()==2 && chain[0]=="experiments/My Scene" && chain.back()=="experiments/My Scene/models");
-    require(crumbs("experiments","other").empty() && crumbs("","../outside").empty());
-    require(crumbs("","one/two").size()==2 && crumbs("experiments","experiments").empty());
-
-    OverlayOptions overlays;
-    require(overlays.showGrid(false) && overlays.showHud(false));
-    require(!overlays.showGrid(true) && !overlays.showHud(true));
-    overlays.grid = false;
-    require(!overlays.showGrid(false) && overlays.showHud(false));
-    overlays.hud = false;
-    require(!overlays.showHud(false));
-    glm::vec4 a{0,0,2,-1}, b{0,0,.2f,1};
-    require(clipGrid(a,b) && a.w>0 && std::abs(a.z-a.w)<1e-5f);
-    a = b = {0,0,2,1};
-    require(!clipGrid(a,b));
+    const auto normal = rml::layout({1280, 720}, 1, {});
+    require(1280 - normal.left - normal.right - 2 * normal.gap == 816);
+    const auto scaled = rml::layout({2560, 1440}, 2, {});
+    require(scaled.left == normal.left * 2 && scaled.bottom == normal.bottom * 2);
+    const auto compact = rml::layout({580, 400}, 1, {1000, 1000, 1000});
+    require(580 - compact.left - compact.right - 2 * compact.gap >= 220);
+    require(compact.bottom <= 400 - 115 - compact.gap - 160);
     CameraConfig config;
     config.target = {1,2,3};
     for (int axis=0;axis<3;++axis) for (float sign : {-1.f,1.f}) {

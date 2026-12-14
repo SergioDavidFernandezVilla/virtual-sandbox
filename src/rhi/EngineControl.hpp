@@ -7,7 +7,7 @@
 
 namespace vsb {
 class FrameRenderer;
-class EditorApp;
+class RmlEditor;
 class SandboxRuntime;
 class ControlQueue;
 struct VulkanContext;
@@ -17,7 +17,7 @@ class EngineControl {
 public:
     EngineControl(const VulkanContext& gpu, SandboxRuntime& runtime, FrameRenderer& renderer,
                   Report& report, const ControlQueue* control, const std::optional<Project>& project,
-                  const EditorApp* interactiveEditor, bool protectUnsaved = false);
+                  const RmlEditor* interactiveEditor);
     void process(ControlCommand& command);
     bool hasJobs() const { return jobs_.pending(); }
     std::optional<JobInfo> currentJob() {
@@ -56,8 +56,7 @@ private:
     Report& report_;
     const ControlQueue* control_;
     const std::optional<Project>& project_;
-    const EditorApp* interactiveEditor_;
-    bool protectUnsaved_;
+    const RmlEditor* interactiveEditor_;
     struct Boundary {
         CameraConfig camera;
         Camera2D camera2D;

@@ -65,7 +65,7 @@ RmlVulkanRenderInterface::RmlVulkanRenderInterface(const VulkanContext& gpu) : g
     cleanup_.push([this] { vkDestroyPipelineLayout(gpu_.device, layout_, nullptr); });
     constexpr std::uint8_t white[]{255, 255, 255, 255};
     white_ = generate(white, {1, 1});
-    thumbnails_ = std::make_unique<Thumbnails>(gpu, linear_);
+    thumbnails_ = std::make_unique<Thumbnails>(gpu);
     thumbnails_->registerRml = [this](const GpuImage& image, DeletionQueue& entry) {
         const auto id = next_++;
         const auto descriptor = imageDescriptor(image, linear_, entry);

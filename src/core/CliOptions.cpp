@@ -67,12 +67,10 @@ void parseCli(int argc, char** argv, CliOptions& options) {
         };
         if (flag == "--headless")
             options.headless = true;
-        else if (flag == "--ui=imgui")
-            options.ui = UiBackend::imgui;
         else if (flag == "--ui=rmlui")
-            options.ui = UiBackend::rmlui;
+            continue; // Compatibility alias for the only windowed editor.
         else if (flag == "--ui" || flag.starts_with("--ui="))
-            throw std::runtime_error("Invalid UI backend. Use --ui=imgui or --ui=rmlui.");
+            throw std::runtime_error("Unsupported UI backend. Omit --ui to use RmlUi or specify --ui=rmlui.");
         else if (flag == "--mcp") {
             options.mcp = true;
             options.quiet = true;

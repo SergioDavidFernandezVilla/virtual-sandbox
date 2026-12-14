@@ -23,11 +23,12 @@ void rememberProject(const vsb::CliOptions& options, const vsb::Project& project
 
 int run(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--help") {
-        std::cout << "virtualSandbox [--headless] [--ui=imgui|rmlui] [--frames N] [--width W] [--height H]\n"
+        std::cout << "virtualSandbox [--headless] [--ui=rmlui] [--frames N] [--width W] [--height H]\n"
                      "               [--out PATH.png] [--report PATH.json] [--quiet]\n"
                      "               [--run EXPERIMENT.toml] [--no-hot-reload] [--camera x,y,z:tx,ty,tz]\n"
                      "               [--project DIR] [--config-dir DIR] [--telemetry-dir DIR]\n"
                      "               [--mcp | --listen [host:port] | --mcp-attach [host:port] [--fallback-headless]]\n"
+                     "RmlUi is the default windowed editor. --ui=rmlui is optional. Other UI values are rejected.\n"
                      "virtualSandbox --create-project DIR --name NAME [--template blank_compute|sdf_lab|gpu_sim|scene_3d|ecs_scene]\n";
         return 0;
     }

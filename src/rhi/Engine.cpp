@@ -4,13 +4,11 @@
 #include "core/PathText.hpp"
 #include "core/Report.hpp"
 #include "core/Telemetry.hpp"
-#include "editor/EditorApp.hpp"
 #include "editor/RmlEditor.hpp"
 #include "rhi/EditorWindow.hpp"
 #include "rhi/EngineControl.hpp"
 #include "rhi/FrameRenderer.hpp"
 #include "rhi/FrameBenchmark.hpp"
-#include "rhi/ImGuiLayer.hpp"
 #include "rhi/Swapchain.hpp"
 #include "sandbox/SandboxRuntime.hpp"
 #include <SDL3/SDL.h>
@@ -45,11 +43,9 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
     std::unique_ptr<DrawImage> clearImage;
     if (!window && !sandbox.active() && !control)
         clearImage = std::make_unique<DrawImage>(gpu, extent);
-    std::unique_ptr<ImGuiLayer> overlay;
-    std::optional<EditorApp> editor;
     std::unique_ptr<RmlEditor> rml;
     const bool protectUnsaved = window && options_.frames == 0;
-    if (window && options_.ui == UiBackend::rmlui) {
+    if (window) {
         rml = std::make_unique<RmlEditor>(window, gpu, sandbox, report_, protectUnsaved, options_.configDir, project_);
         sandbox.beforeReplace([&] { rml->renderInterface().releaseViewport(); });
         if (!options_.project.empty()) {
@@ -59,11 +55,6 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
         } else if (!options_.experiment.empty()) {
             sandbox.load(std::filesystem::absolute(options_.experiment).lexically_normal());
         }
-    } else if (window) {
-        overlay = std::make_unique<ImGuiLayer>(window, gpu);
-        sandbox.beforeReplace([&] { overlay->releaseViewport(); });
-        editor.emplace(window, options_.configDir, project_, report_, protectUnsaved);
-        editor->start(sandbox, options_.experiment, options_.project);
     }
     std::unique_ptr<Readback> readback;
     if (!control && !options_.output.empty())
@@ -78,7 +69,7 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
         renderer.benchmark = &*profile;
     }
     EngineControl handler(gpu, sandbox, renderer, report_, control, project_,
-                          protectUnsaved && editor ? &*editor : nullptr, protectUnsaved && bool(rml));
+                          protectUnsaved ? rml.get() : nullptr);
     // Wait before any resources are destroyed, including an exceptional exit.
     DeletionQueue drain;
     drain.push([&handler] { handler.stopJobs(); });
@@ -105,7 +96,6 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
     using Clock = std::chrono::steady_clock;
     auto previous = Clock::now();
     bool displayed = false;
-    std::filesystem::path capture;
     std::vector<double> cliHostMs, cliGpuMs;
     GpuFrameTime cliGpu;
     std::vector<double> viewportHostMs, viewportGpuMs;
@@ -126,13 +116,6 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
         viewportGpuMs.clear();
     };
     auto nextMetrics = Clock::now();
-    const auto viewportState = [&]() -> ViewportState& { return rml ? rml->viewport() : editor->viewport(); };
-    const auto suspendViewport = [&] {
-        if (rml)
-            rml->suspendViewport();
-        else
-            editor->suspendViewport(sandbox);
-    };
     while (control || options_.frames == 0 || report_.frames < options_.frames) {
         if (control) {
             processCommands(false);
@@ -152,21 +135,15 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
             bool closing = false;
             bool focusLost = false;
             while (SDL_PollEvent(&event)) {
-                if (rml)
-                    rml->process(event);
-                else
-                    overlay->process(event);
+                rml->process(event);
                 closing |= event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED;
                 focusLost |= event.type == SDL_EVENT_WINDOW_FOCUS_LOST;
                 rebuild |= windowSizeChanged(event);
             }
             if (closing) {
-                if (rml)
-                    rml->requestClose();
-                else
-                    editor->requestClose();
+                rml->requestClose();
             }
-            auto& status = viewportState().status;
+            auto& status = rml->viewport().status;
             if (!status.cancel.empty())
                 handler.cancelJob(std::exchange(status.cancel, {}));
             status.job = handler.currentJob();
@@ -177,24 +154,18 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
                 status.rss = sampleProcess().rssBytes;
                 nextMetrics = Clock::now() + std::chrono::milliseconds(500);
             }
-            viewportState().jobBusy = handler.hasJobs();
-            if (rml)
-                rml->update();
-            else
-                editor->update(sandbox);
-            if (rml ? rml->exiting() : editor->exiting())
+            rml->viewport().jobBusy = handler.hasJobs();
+            if (profile && report_.frames == 60 && SDL_getenv("VSB_BENCH_PLAY"))
+                rml->requestPlay();
+            rml->update();
+            if (rml->exiting())
                 break;
             if (focusLost)
-                suspendViewport();
-            if (editor)
-                if (auto requested = editor->takeCapture(); !requested.empty())
-                    capture = std::move(requested);
-            if (!sandbox.active())
-                capture.clear();
+                rml->suspendViewport();
             const auto swapExtent = windowExtent(window);
             if (!swapExtent.width || !swapExtent.height) {
                 handler.tickJob();
-                suspendViewport();
+                rml->suspendViewport();
                 rebuild = true;
                 SDL_Delay(16);
                 continue;
@@ -211,10 +182,7 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
                     SDL_Delay(16);
                     continue;
                 }
-                if (rml)
-                    rml->renderInterface().configure(chain->format);
-                else
-                    overlay->configure(chain->format, static_cast<std::uint32_t>(chain->images.size()));
+                rml->renderInterface().configure(chain->format);
             }
         }
 
@@ -224,18 +192,9 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
         const auto delta = window && displayed ? std::chrono::duration<float>(start - previous).count() : fixedDelta;
         const bool save = readback && report_.frames + 1 == options_.frames;
         if (chain) {
-            std::unique_ptr<Readback> screenshot;
-            if (!capture.empty()) {
-                try {
-                    screenshot = std::make_unique<Readback>(gpu.allocator, sandbox.experiment().draw.extent);
-                } catch (const std::exception& error) {
-                    report_.logs.push(LogLevel::error, error.what());
-                    capture.clear();
-                }
-            }
-            PresentFrame present{*chain, rebuild, overlay.get(), editor ? &*editor : nullptr, rml.get()};
+            PresentFrame present{*chain, rebuild, rml.get()};
             const auto validationBefore = report_.validationCount();
-            if (!renderer.draw(sandbox, nullptr, delta, screenshot.get(), &present, steppedJob))
+            if (!renderer.draw(sandbox, nullptr, delta, nullptr, &present, steppedJob))
                 continue;
             if (report_.telemetry && renderer.renderedExperiment()) {
                 handler.previewFrame(validationBefore);
@@ -254,17 +213,7 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
                 if (profiler.timestampsAvailable()) viewportGpuMs.push_back(viewportGpu.total);
                 if (viewportHostMs.size() >= 120) flushViewportMetrics();
             }
-            if (screenshot) {
-                try {
-                    screenshot->save(capture);
-                    report_.output = capture;
-                    report_.logs.push(LogLevel::info, "Saved " + pathText(capture));
-                } catch (const std::exception& error) {
-                    report_.logs.push(LogLevel::error, error.what());
-                }
-                capture.clear();
-            }
-            auto& viewport = viewportState();
+            auto& viewport = rml->viewport();
             if (const auto size = viewport.resize; size && !sandbox.playback().active() && windowExtent(window).width) {
                 viewport.resize.reset();
                 VkPhysicalDeviceProperties properties{};
@@ -294,8 +243,6 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
     }
     if (profile)
         profile->save(profilePath);
-    if (editor)
-        editor->save();
     flushViewportMetrics();
     if (report_.telemetry && options_.headless && !cliHostMs.empty()) {
         report_.telemetry->modelFrame({}, report_.experiment, report_.ok());

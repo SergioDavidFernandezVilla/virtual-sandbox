@@ -1,15 +1,11 @@
-"""Compare windowed editors and headless rendering with frame-level samples."""
+"""Compare the RmlUi editor and headless rendering with frame-level samples."""
 
 import csv
-import ctypes
-from ctypes import wintypes
 import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
-import time
 
 WINDOW = (1280, 720)
 IMAGE = (816, 454)
@@ -21,60 +17,22 @@ def environment():
     env = os.environ.copy()
     for key in ("VK_LAYER_ENABLES", "VK_LAYER_DISABLES", "VK_LAYER_SETTINGS_PATH", "VK_INSTANCE_LAYERS",
                 "VK_LOADER_DEBUG", "VK_LOADER_LAYERS_ENABLE", "VK_LOADER_LAYERS_DISABLE", "VSB_RML_INSPECT",
-                "VSB_FRAME_CSV", "VSB_RML_ASSETS", "VK_LAYER_VALIDATE_SYNC", "VK_VALIDATION_VALIDATE_SYNC",
+                "VSB_RML_INPUT", "VSB_BENCH_PLAY", "VSB_FRAME_CSV", "VSB_RML_ASSETS", "VK_LAYER_VALIDATE_SYNC", "VK_VALIDATION_VALIDATE_SYNC",
                 "VK_KHRONOS_VALIDATION_VALIDATE_SYNC"):
         env.pop(key, None)
     env["SDL_WINDOWS_RAW_KEYBOARD"] = "0"
     return env
 
 
-def play(process, backend):
-    # Use the same 96 DPI Win32 controls as the window regression suite.
-    from editor_play import find_window, user, PLAY
-    hwnd = find_window(process)
-    if user.GetDpiForWindow(hwnd) != 96:
-        raise RuntimeError("Expected a 96 DPI desktop")
-    # Wait for SDL to pump messages after loading, then let the viewport settle.
-    user.SendMessageTimeoutW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
-                                         wintypes.UINT, wintypes.UINT, ctypes.c_void_p)
-    time.sleep(.4)
-    if not user.SendMessageTimeoutW(hwnd, 0, 0, 0, 0, 30000, None):
-        raise RuntimeError("Editor did not respond")
-    time.sleep(.8)
-    x, y = PLAY if backend == "imgui" else (529, 25)
-    point = wintypes.POINT(x, y)
-    old = wintypes.POINT()
-    user.GetCursorPos(ctypes.byref(old))
-    try:
-        if not user.ClientToScreen(hwnd, ctypes.byref(point)):
-            raise RuntimeError("Could not locate Play")
-        for msg in (512, 513, 514):
-            user.SetCursorPos(point.x, point.y)
-            if not user.PostMessageW(hwnd, msg, int(msg == 513), x | (y << 16)):
-                raise RuntimeError("Could not click Play")
-            time.sleep(.12)
-    finally:
-        user.SetCursorPos(old.x, old.y)
-
-
 def command(exe, backend, scene, frames, config, report):
     width, height = IMAGE if backend == "headless" else WINDOW
-    mode = "--headless" if backend == "headless" else f"--ui={backend}"
-    return [exe.as_posix(), mode, "--run", f"experiments/{scene}/{SCENES[scene]}",
+    mode = ["--headless"] if backend == "headless" else []
+    return [exe.as_posix(), *mode, "--run", f"experiments/{scene}/{SCENES[scene]}",
             "--quiet", "--no-hot-reload", "--config-dir", str(config), "--report", str(report),
             "--width", str(width), "--height", str(height), "--frames", str(frames)]
 
 
-def layout(exe, folder):
-    # Generate a native ImGui layout and change only the two fixed dock dimensions.
-    with tempfile.TemporaryDirectory(dir=folder) as config:
-        args = command(exe, "imgui", "pbr_showcase", 40, config, folder / "layout.json")
-        subprocess.run(args, env=environment(), check=True, timeout=60)
-        ini = (Path(config) / "standalone_layout.ini").read_text(encoding="utf8")
-        return ini.replace("SizeRef=348,568", "SizeRef=229,568").replace("SizeRef=1280,150", "SizeRef=1280,152")
-
-
-def capture(args, backend, scene, prefix, ini):
+def capture(args, backend, scene, prefix):
     neural = scene == "neural_sdf_train"
     playing = neural and backend != "headless"
     count = args.warmup + args.gpu_samples + (360 if playing else 60)
@@ -84,18 +42,11 @@ def capture(args, backend, scene, prefix, ini):
     raw = prefix.with_suffix(".csv")
     raw.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(dir=prefix.parent) as config:
-        if backend == "imgui":
-            (Path(config) / "standalone_layout.ini").write_text(ini, encoding="utf8")
         argv = command(args.exe, backend, scene, count, config, report)
-        with subprocess.Popen(argv, env=dict(environment(), VSB_FRAME_CSV=str(raw))) as process:
-            try:
-                if playing:
-                    play(process, backend)
-                if process.wait(timeout=90):
-                    raise RuntimeError(f"Failed run {prefix}")
-            finally:
-                if process.poll() is None:
-                    process.kill()
+        env = dict(environment(), VSB_FRAME_CSV=str(raw))
+        if playing:
+            env["VSB_BENCH_PLAY"] = "1"
+        subprocess.run(argv, env=env, timeout=90, check=True)
     result = json.loads(report.read_text(encoding="utf8"))
     if result["status"] != "ok" or result["frames_rendered"] != count or result["resolution"] != list(IMAGE):
         raise RuntimeError(result)
@@ -119,6 +70,8 @@ def capture(args, backend, scene, prefix, ini):
         raise RuntimeError(f"Unexpected training step in {raw}")
     if backend == "rmlui" and any(row["updates"] < 1 for row in rows):
         raise RuntimeError(f"Missing RmlUi instrumentation in {raw}")
+    if backend == "rmlui" and any(row["updates"] != 1 for row in rows[args.warmup:]):
+        raise RuntimeError(f"Unexpected steady-state DOM updates in {raw}")
     return rows[args.warmup:]
 
 
@@ -162,18 +115,16 @@ def tables(results):
     return "\n\n".join("\n".join(table) for table in (frames, waits, ui)) + "\n"
 
 
-def compare(args, output, stats):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+def benchmark_editor(args, output, stats):
     folder = output / args.exe.parent.name
     folder.mkdir(exist_ok=True)
-    ini = layout(args.exe, folder)
     results = {}
     for scene in SCENES:
-        rows = {key: [] for key in ("imgui", "rmlui", "headless")}
+        rows = {key: [] for key in ("rmlui", "headless")}
         for repeat in range(args.repeats):
             for backend in (reversed(rows) if repeat % 2 else rows):
                 prefix = folder / f"{scene}-{backend}-{repeat}"
-                measured = capture(args, backend, scene, prefix, ini)
+                measured = capture(args, backend, scene, prefix)
                 rows[backend].extend(measured)
                 print(prefix, summarize(measured, stats)["fps"], flush=True)
         results[scene] = {key: summarize(values, stats) for key, values in rows.items()}

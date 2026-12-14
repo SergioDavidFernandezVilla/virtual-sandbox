@@ -9,11 +9,11 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
 - `src/rhi/` owns GPU resources and synchronization. It uses Vulkan 1.3, dynamic rendering without `VkRenderPass`, and Synchronization2. RmlUi uses a dynamic-rendering presentation pass and releases UI resources after all referencing frame slots complete.
 - `src/sandbox/` turns experiment manifests, shaders, and assets into passes and GPU resources. Keep experiment execution logic here.
 - `src/control/` handles MCP transport and queues actions for the main thread. Use the 15-tool catalog documented in `SANDBOX_SPEC.md`.
-- `src/editor/` owns the workspace bars, theme, Inspector, Grid/List Assets and projects. ImGui draws guides on its final UI image. RmlViewport and Gizmo own RmlUi picking and gestures. RmlOverlay composites optional guides into private per-slot images with read-only reverse-Z scene depth. Keep DrawImage clean and bypass guides during playback and headless runs. The default --ui=imgui backend provides the Hub and the full Workspace. The experimental --ui=rmlui module owns the declarative Hub, path forms, panels, gestures, charts and DOM inspection. RmlFiles and LeaveGuard protect scene replacement and saving. RmlWorkspace, RmlOperations and RmlBindings route edits through CommandBus. EditorServices shares experiment discovery and asset assignment across backends. The thumbnail LRU pins uploads and borrowed RmlUi descriptors until their frame slots retire. The executable supplies SDL3 and Vulkan services and loads the module only for a windowed RmlUi session. Keep `AssetOps` and `ProjectManager` independent of ImGui and Vulkan.
+- `src/editor/` owns the RmlUi Project Hub and Workspace. RmlViewport and Gizmo handle picking and gestures. RmlOverlay composites guides by default in Edit into private per-slot images with read-only reverse-Z scene depth. Keep DrawImage clean and bypass guides during playback and headless runs. RmlFiles and LeaveGuard protect scene replacement and saving. RmlWorkspace, RmlOperations and RmlBindings route edits through CommandBus. EditorServices handles experiment discovery and asset assignment. The thumbnail LRU pins uploads and borrowed descriptors until their frame slots retire. Load the dynamic module only for windows. Keep AssetOps and ProjectManager independent of the UI and Vulkan.
 - `experiments/` contains manifests, shaders, and assets. Add or iterate on experiments without changing C++.
 - `docs/` covers engine flows and reproducible GPU, host, and MCP measurements.
-- `src/scene/` isolates EnTT, hierarchy, `.vsb.toml` serialization, picking, and `CommandBus` from ImGui and Vulkan. Use `scene_command` for entity operations.
-- Run `python scripts/sync_arch_skill.py` after updating tracked paths in the Git index. Check the generated map with `python -B scripts/sync_arch_skill.py --check`.
+- `src/scene/` isolates EnTT, hierarchy, `.vsb.toml` serialization, picking, and `CommandBus` from RmlUi and Vulkan. Use `scene_command` for entity operations.
+- CTest registers 42 tests in each configuration. Run `python scripts/sync_arch_skill.py` after updating tracked paths in the Git index. Check the generated map with `python -B scripts/sync_arch_skill.py --check`.
 
 <!-- AUTO-ARCH:START -->
 
@@ -25,7 +25,7 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
           vsb-architecture/ — 1 other — Engine architecture map.
       assets/ — 0 files — Editor assets.
         ui/ — 0 files — Declarative editor UI assets.
-          rml/ — 2 other — Experimental editor shell and stylesheet.
+          rml/ — 2 other — RmlUi editor shell and stylesheet.
             fonts/ — 4 other — IBM Plex fonts and distribution license.
       cmake/ — 2 cpp/hpp, 2 other — Pinned dependencies, embedded templates, and integration units.
       docs/ — 2 other — Architecture and benchmarks.
@@ -47,10 +47,10 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
       src/ — 1 cpp/hpp — Entry point and C++20 engine modules.
         control/ — 22 cpp/hpp — MCP protocol, local transports, and command queue.
         core/ — 22 cpp/hpp — CLI, reverse-Z camera, reports, and shared utilities.
-        editor/ — 78 cpp/hpp — Project Hub, ImGui Workspace, RmlUi shell, and project operations.
-        rhi/ — 35 cpp/hpp, 18 shaders — Vulkan resources, frame synchronization, UI presentation and readback.
-        sandbox/ — 57 cpp/hpp, 6 shaders — Manifests, passes, reflection, simulation, and asset loading.
+        editor/ — 46 cpp/hpp — RmlUi Project Hub and Workspace, viewport gestures, and project operations.
+        rhi/ — 31 cpp/hpp, 10 shaders — Vulkan resources, frame synchronization, UI presentation and readback.
+        sandbox/ — 55 cpp/hpp, 6 shaders — Manifests, passes, reflection, simulation, and asset loading.
         scene/ — 15 cpp/hpp — ECS, hierarchy, TOML serialization, picking, and command history.
-      tests/ — 29 cpp/hpp, 18 other — Editor, scene, and MCP transport tests.
+      tests/ — 29 cpp/hpp, 19 other — Editor, scene, and MCP transport tests.
 
 <!-- AUTO-ARCH:END -->

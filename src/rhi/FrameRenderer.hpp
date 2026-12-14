@@ -4,8 +4,6 @@
 #include <memory>
 
 namespace vsb {
-class EditorApp;
-class ImGuiLayer;
 class RmlEditor;
 struct Readback;
 class SandboxRuntime;
@@ -19,8 +17,6 @@ struct FrameBenchmark;
 struct PresentFrame {
     Swapchain& chain;
     bool& rebuild;
-    ImGuiLayer* overlay = nullptr;
-    EditorApp* editor = nullptr;
     RmlEditor* rml = nullptr;
 };
 

@@ -20,7 +20,7 @@ far = 200.0
 
 `resolution` contains two positive integers. In headless mode, `--width` and `--height` can override either dimension. In the editor, they set the initial window size and the viewport determines the render size. The optional camera uses the example's values by default. `mode` accepts `orbit` and `free`. `fov` specifies the vertical field of view in degrees. Headless runs use the camera values from TOML. `--camera x,y,z:tx,ty,tz` overrides the position and target.
 
-In windowed mode, drag with the left mouse button to orbit, use the middle button or Shift+left to pan the target, and scroll to zoom. In free mode, hold the right mouse button and use WASD and Q/E. Hold Shift to move faster. Press C to switch modes and R to reset the camera in experiments without ECS. ImGui also provides a mode selector and a reset button. Camera controls receive input over the viewport or during a drag that began inside it.
+Drag inside the viewport to orbit, use the middle button or Shift+left to pan and scroll to zoom. Use Reset to restore the camera. Inspector fields support numeric edits and horizontal scrubbing.
 
 ## ECS scenes (`.vsb.toml`)
 
@@ -48,15 +48,15 @@ color = [0.85, 0.35, 0.2, 1.0]
 
 Each `id` is unique and stable. An empty `parent` marks a root entity. The world matrix multiplies the parent's world matrix by the local TRS with XYZ Euler rotations in degrees. `mesh` accepts a `[meshes]` alias or a scene-relative GLB or glTF path. `visible` defaults to `true`, and `color` is linear RGBA. `light` accepts `type` (`directional` or `point`), RGB `color`, `intensity`, and `range`. A directional light points along its local negative Z axis.
 
-In **Hierarchy**, filter by name or ID. Matching rows retain their ancestors. Drag onto another entity or drop below the tree to return to the root. The editor preserves the world transform and rejects cycles or local shear. Ctrl+D duplicates the selected subtree, remaps internal IDs and keeps the original parent. Delete removes the subtree. Each operation or completed transform gesture creates one undo entry. Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes, and Ctrl+S saves in Edit. Existing files can omit `parent`.
+In **Outliner**, filter by name or ID. Matching rows retain their ancestors. Choose Edit and select a new parent or Root. The editor preserves the world transform and rejects cycles or local shear. Ctrl+D duplicates the selected subtree, remaps internal IDs and keeps the original parent. Delete removes the subtree. Each operation or completed transform gesture creates one undo entry. Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes, and Ctrl+S saves in Edit. Existing files can omit `parent`.
 
-Focus the viewport or hierarchy for Q (select), W (translate), E (rotate), R (scale) and Ctrl+D. Use Local/World and configure position, degrees and scale snapping in the viewport menu. In 3D click the nearest visible mesh bounds. In 2D drag to pan and scroll to zoom around the cursor. A click selects the last visible sprite whose oriented bounds contain the point, using layer, Z order and stable hierarchy traversal. Empty space clears selection. The editor grid, axes and selection guides stay out of captures. Switching interaction modes preserves the declared passes.
+The Overlays switch controls viewport guides in Edit. The 3D picker tests triangles after mesh bounds. The 2D picker checks the top visible sprite using layer, Z and traversal order. Empty space clears selection. See [viewport controls](#backend-capabilities).
 
 The editor starts in **Edit**. **Play** starts a temporary copy at frame zero. **Pause** permits camera navigation and **Step +1** advances one frame at 1/60 s. **Resume** continues playback. **Stop** restores the original selection, scene, cameras, parameters, undo/redo and saved revision and resets simulation resources. Session controls and viewport navigation add no TOML fields. During Play and Pause, saving and reloading are disabled. MCP reads observe the temporary state. Experiment loads and reloads, camera or parameter changes, all scene commands, render jobs and synchronous captures return `play_active`. Finish or cancel queued jobs before entering Play.
 
 An ECS graphics pass uses `source = "scene"` or omits `mesh`. It draws all visible meshes and exposes the object index in `Globals.object_index` at byte offset 20. `SceneObjects` is an automatic `std430` SSBO with 160-byte elements (`mat4 model`, `mat4 inv_model`, `vec4 base_color`, `uvec4 meta`). `meta.x` is the entity index and `meta.y` is the active light count. `SceneLights` is an automatic `std140` UBO with eight 48-byte elements (`vec4 position_type`, `vec4 color_intensity`, `vec4 range`). `position_type.w` is 0 for a directional light and 1 for a point light. `color_intensity.w` stores intensity and `range.x` stores range.
 
-Use **+ Add Component** in Inspector to add a missing Mesh, Light or Sprite2D. A mesh requires a valid alias or file reference. Remove actions apply only to optional components. Undo restores all previous values. Component changes made in Play are temporary. The 2D camera remains a scene setting.
+Use **+ Add Component** in Inspector to add a missing Mesh, Light or Sprite2D. A mesh requires a valid alias or file reference. Remove actions apply only to optional components. Undo restores all previous values. Component edits are disabled during playback. The 2D camera remains a scene setting.
 
 ## Render graph resources
 
@@ -288,7 +288,7 @@ layout(std140, set = 0, binding = 0) uniform Camera {
 
 ## Editor projects
 
-With the default `--ui=imgui`, run without arguments to open the Project Hub. Use `--project <dir>` to open a project directly, or `--run <toml>` to edit a standalone experiment. The CLI can create a project without opening the editor.
+Run without arguments for the RmlUi Project Hub, with `--project <dir>` for a project or with `--run <toml>` for a standalone Workspace. The CLI can create a project without opening the editor. The compatibility alias `--ui=rmlui` has no effect. Any other UI value is rejected before startup. Omit the selector to use the default.
 
 ```powershell
 ./build/debug/virtualSandbox.exe --create-project build/demo --name "My Project" --template sdf_lab
@@ -302,40 +302,38 @@ engine_version = "0.6.0"
 default_experiment = "experiments/main/experiment.toml"
 ```
 
-Save this TOML as `project.vsb.toml` at the project root. Use a project-relative path for the default experiment. The `blank_compute`, `sdf_lab`, `gpu_sim`, and `scene_3d` templates include a self-contained experiment under `experiments/main/`. Store project assets in `assets/textures/`, `assets/meshes/`, or `assets/models/`. The ImGui editor saves captures under `captures/` and its docking layout in `.vsb/layout.ini`.
+Save this TOML as `project.vsb.toml` at the project root. Use a project-relative path for the default experiment. The `blank_compute`, `sdf_lab`, `gpu_sim`, and `scene_3d` templates include a self-contained experiment under `experiments/main/`. Store project assets in `assets/textures/`, `assets/meshes/`, or `assets/models/`.
 
-Recent projects and `standalone_layout.ini` are stored in the SDL preference directory. `--config-dir <dir>` overrides it. Standalone captures go to `captures/` inside that directory. Resizing the viewport rebuilds resources and resets simulation state while preserving the camera and compatible parameters.
+Recent projects live in the SDL preference directory. Use `--config-dir <dir>` to isolate them. Resizing the viewport rebuilds resources and resets simulation state while preserving the camera and compatible parameters.
 
 ### Backend capabilities
 
-| Capability | `--ui=imgui` (default) | `--ui=rmlui` (experimental) | `--headless` |
-|---|---|---|---|
-| Startup | Project Hub, `--run`, `--project` | Project Hub with templates and recent projects, direct `--run` and `--project` | CLI render or MCP session |
-| Window and presentation | SDL3, ImGui, Vulkan | SDL3, dynamic `vsb_rmlui` module, Vulkan | No SDL video, surface, swapchain or RmlUi module |
-| Workspace | Docking and saved layout | Split panels, reloadable RML/RCSS, optional DOM inspection | None |
-| Scene editing | Outliner, Inspector, undo/redo | Typed creation, rename, duplicate, reparent, components, asset references and undoable gestures | MCP `scene_command` |
-| Save a scene | Editor or MCP | File menu, Ctrl+S, Save As, pending changes dialog or MCP | MCP |
-| Viewport | Target selection, navigation, picking, guides and gizmos | Target selection, 2D/3D picking, camera axes, optional Vulkan guides and Local/World gizmos | Final image readback |
-| Playback | Play, Pause, Step, Stop | Play, Pause, Step, Stop | Advance using frames or jobs |
-| Assets | Grid/list, assignment, instantiation and file operations | Grid/list, filter, thumbnails, open, assign and instantiate | Manifest resources and MCP metadata |
-| Diagnostics | Console, shader errors, profiler and MCP job controls | Console, shader errors, GPU bars, neural loss chart and MCP status | Reports, MCP and optional telemetry |
-| Native MCP and captures | 15 tools, DrawImage | 15 tools, DrawImage | 15 tools, DrawImage and CLI PNG |
+| Capability | RmlUi window | `--headless` |
+|---|---|---|
+| Startup | Project Hub with templates and recent projects, direct `--run` and `--project` | CLI render or MCP session |
+| Window and presentation | SDL3, dynamic `vsb_rmlui` module, Vulkan | No SDL video, surface, swapchain or RmlUi module |
+| Workspace | Split panels, reloadable RML/RCSS, optional DOM inspection | None |
+| Scene editing | Typed creation, rename, duplicate, reparent, components, asset references and undoable gestures | MCP `scene_command` |
+| Save a scene | File menu, Ctrl+S, Save As, pending changes dialog or MCP | MCP |
+| Viewport | Target selection, 2D/3D picking, camera axes, default Vulkan guides and Local/World gizmos | Final image readback |
+| Playback | Play, Pause, Step, Stop | Advance using frames or jobs |
+| Assets | Grid/list, filter, thumbnails, open, assign and instantiate | Manifest resources and MCP metadata |
+| Diagnostics | Console, shader errors, GPU bars, neural loss chart and MCP status | Reports, MCP and optional telemetry |
+| Native MCP and captures | 15 tools, DrawImage | 15 tools, DrawImage and CLI PNG |
 
-Headless takes precedence over either UI selector. RmlUi loads its module only for an interactive window. RmlUi uses declarative path forms. New Scene (Ctrl+N) creates a file before editing. Open (Ctrl+O), Back to Project Hub and Exit offer Save, Discard or Cancel for modified scenes. Save As (Ctrl+Shift+S) accepts a new .vsb.toml destination. F2 renames the selection and Ctrl+D duplicates its subtree. The camera is global. Scene persistence via MCP uses `scene_command` with a single `save` operation in Edit. Play and Paused restrict mutation.
+RmlUi loads its module only for an interactive window. RmlUi uses declarative path forms. New Scene (Ctrl+N) creates a file before editing. Open (Ctrl+O), Back to Project Hub and Exit offer Save, Discard or Cancel for modified scenes. Save As (Ctrl+Shift+S) accepts a new .vsb.toml destination. F2 renames the selection and Ctrl+D duplicates its subtree. The camera is global. Scene persistence via MCP uses `scene_command` with a single `save` operation in Edit. Play and Paused restrict mutation.
 
-In the RmlUi Workspace, click the final image to pick a visible mesh or the top sprite. Click empty space to clear selection. An orbit or pan consumes the drag. Use **Overlays** (`viewport-overlays`, initially off) to show the XZ grid, selection outline and camera axes in 3D. Sprites use a 2D frame. Click an axis tip to align the view, or **Reset** to restore the camera. Q selects, W moves, E rotates, R scales and X switches Local/World. Choosing a transform tool enables guides. Drag a handle to preview the edit, release to record one undo step or press Esc to cancel. A world edit that would require shear retains the last representable transform. Play and Pause hide guides. The preference returns in Edit. PNG and MCP captures always read the unmodified final image.
+In the RmlUi Workspace, click the final image to pick a visible mesh or the top sprite. Click empty space to clear selection. An orbit or pan consumes the drag. Use **Overlays** (`viewport-overlays`, on by default in Edit) to toggle the XZ grid, selection outline and camera axes in 3D. Sprites use a 2D frame. Click an axis tip to align the view, or **Reset** to restore the camera. Move is the initial tool. Q selects, W moves, E rotates, R scales and X switches Local/World. Choosing a transform tool enables guides. Drag a handle to preview the edit, release to record one undo step or press Esc to cancel. A world edit that would require shear retains the last representable transform. Play and Pause hide guides. The preference returns in Edit. PNG and MCP captures always read the unmodified final image.
 
 ### Workspace tools
 
-The following controls describe the ImGui workspace.
-
-- **View → Assets** indexes the active project, or the experiment directory in standalone mode. Enter a filename or extension, open a scene, or select a model or texture and choose **Assign** or **Instantiate**. Assigning a texture uses a quad in a scene with a 2D pass. Opening a scene uses the existing unsaved-changes prompt.
-- The viewport **View** selector lists produced images in graph order. Narrow layouts move it to **...**. Intermediate views use opaque RGB for RGBA8, positive `x/(1+x)` for RGBA16F and grayscale clamped to [0,1] for R32F and reverse-Z depth. Guides and picking belong to `final`. A missing target falls back to `final`. PNG captures always read `final`.
-- In **Console & Profiler**, **Pipeline & Profiler** shows current pass timings, the last 30 rendered frames' mean GPU time, memory budget when available and resident process memory. **MCP** shows connection status, engine-session calls, estimated input/output tokens and progress for the current asynchronous render job. **Cancel** uses the same job ID and cancellation path as `cancel_job`. JSONL remains opt-in.
+- **Assets** indexes the active project, or the experiment directory in standalone mode. Enter a filename or extension, open a scene, or select a model or texture and choose **Assign** or **Instantiate**. Assigning a texture uses a quad in a scene with a 2D pass. Opening a scene uses the existing unsaved-changes prompt.
+- The viewport **View** selector lists produced images in graph order. Intermediate views use opaque RGB for RGBA8, positive `x/(1+x)` for RGBA16F and grayscale clamped to [0,1] for R32F and reverse-Z depth. Guides and picking belong to `final`. A missing target falls back to `final`. PNG captures always read `final`.
+- **Pipeline & Profiler** displays GPU timings and the neural loss chart. The status bar shows memory use. **MCP** displays connection status. Use `get_job` and `cancel_job` for asynchronous renders.
 
 ## Headless tests
 
-The window regression suite includes an isolated executable test with `--ui=rmlui --headless` and no adjacent editor module. At 697 x 456, frame 4, compare decoded RGBA rows for `render_2d_smoke` and `pbr_showcase` against the hashes in [editor_rmlui_panels.py](tests/editor_rmlui_panels.py).
+The window regression suite includes an isolated executable test with `--headless` and its `--ui=rmlui` compatibility variant and no adjacent editor module. At 697 x 456, frame 4, compare decoded RGBA rows for `render_2d_smoke` and `pbr_showcase` against the hashes in [editor_rmlui_panels.py](tests/editor_rmlui_panels.py).
 
 ```powershell
 ./build/debug/virtualSandbox.exe --run experiments/gpu_sim/experiment.toml --headless --frames 20 --out build/m3_sim.png --report build/m3_sim.json --quiet
@@ -415,7 +413,7 @@ The four aggregate blocks are present for a CLI render as well. A standalone ren
 
 ### Persistent window
 
-The default listener opens ImGui. Add `--ui=rmlui --run experiments/pbr_showcase/scene.vsb.toml` to serve a windowed RmlUi experiment.
+The default listener opens the RmlUi Project Hub. Add `--run experiments/pbr_showcase/scene.vsb.toml` for a windowed experiment or `--headless` for a session without the editor.
 
 ```powershell
 ./build/debug/virtualSandbox.exe --listen 127.0.0.1:7777
