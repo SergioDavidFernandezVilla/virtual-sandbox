@@ -19,7 +19,8 @@ int mouseButton(unsigned button) {
 } // namespace
 
 bool ShellDocument::pointerOnViewport() const {
-    if (!active_.empty() || system_.editing() || split_ != Split::none || !image_.contains(pointer_.x, pointer_.y))
+    if (data_.unsaved || !form_.empty() || !active_.empty() || system_.editing() || split_ != Split::none ||
+        !image_.contains(pointer_.x, pointer_.y))
         return false;
     const auto *host = element("viewport-host");
     for (auto *hovered = context_->GetHoverElement(); hovered; hovered = hovered->GetParentNode())
@@ -28,9 +29,19 @@ bool ShellDocument::pointerOnViewport() const {
     return false;
 }
 
+void ShellDocument::viewportEvent(Pointer event, Point delta, float wheel) {
+    const Point uv{(pointer_.x - image_.x) / std::max(image_.width, 1),
+                   (pointer_.y - image_.y) / std::max(image_.height, 1)};
+    host_.pointer({event, uv, delta, cameraButton_, wheel, image_.contains(pointer_.x, pointer_.y)});
+}
+
 void ShellDocument::move(Point position, int modifiers) {
     const Point previous = pointer_;
     pointer_ = position;
+    if (cameraButton_ >= 0) {
+        viewportEvent(Pointer::move, {(position.x - previous.x) / scale_, (position.y - previous.y) / scale_});
+        return;
+    }
     context_->ProcessMouseMove(static_cast<int>(position.x), static_cast<int>(position.y), modifiers);
     if (scrub(previous.x, modifiers))
         return;
@@ -42,11 +53,10 @@ void ShellDocument::move(Point position, int modifiers) {
         if (split_ == Split::bottom)
             splits_.bottom = splitStart_ + (splitPress_.y - position.y) / scale_;
         layoutDirty_ = true;
-    } else if (!pointerOnViewport()) {
-        cameraButton_ = -1;
-    } else if (cameraButton_ >= 0) {
-        host_.camera({(position.x - previous.x) / scale_, (position.y - previous.y) / scale_}, cameraButton_ != 0, 0);
-    }
+    } else if (pointerOnViewport())
+        viewportEvent(Pointer::move);
+    else
+        host_.pointer({Pointer::move, {}, {}, -1, 0, false});
 }
 
 void ShellDocument::process(const SDL_Event &event, unsigned sdlModifiers) {
@@ -58,7 +68,7 @@ void ShellDocument::process(const SDL_Event &event, unsigned sdlModifiers) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
         move({event.button.x * density_.x, event.button.y * density_.y}, modifiers);
         const int button = mouseButton(event.button.button);
-        if (button < 0)
+        if (button < 0 || cameraButton_ >= 0)
             break;
         if (button == 0) {
             const auto *hovered = context_->GetHoverElement();
@@ -77,14 +87,26 @@ void ShellDocument::process(const SDL_Event &event, unsigned sdlModifiers) {
                 splitStart_ = current.bottom / scale_;
             }
         }
-        if (pointerOnViewport())
+        if (pointerOnViewport()) {
             cameraButton_ = button;
+            const Point uv{(pointer_.x - image_.x) / image_.width, (pointer_.y - image_.y) / image_.height};
+            host_.pointer({Pointer::down, uv, {}, button, 0, true, bool(modifiers & Rml::Input::KM_SHIFT)});
+            break;
+        }
         context_->ProcessMouseButtonDown(button, modifiers);
         break;
     }
     case SDL_EVENT_MOUSE_BUTTON_UP: {
         move({event.button.x * density_.x, event.button.y * density_.y}, modifiers);
         const int button = mouseButton(event.button.button);
+        if (cameraButton_ >= 0) {
+            if (button == cameraButton_) {
+                viewportEvent(Pointer::up);
+                cameraButton_ = -1;
+                move(pointer_, modifiers);
+            }
+            break;
+        }
         if (button == 0 && release())
             break;
         if (button >= 0)
@@ -94,20 +116,25 @@ void ShellDocument::process(const SDL_Event &event, unsigned sdlModifiers) {
             splits_ = {current.left / scale_, current.right / scale_, current.bottom / scale_};
             split_ = Split::none;
         }
-        if (button == cameraButton_)
-            cameraButton_ = -1;
         break;
     }
     case SDL_EVENT_MOUSE_WHEEL: {
         move({event.wheel.mouse_x * density_.x, event.wheel.mouse_y * density_.y}, modifiers);
+        if (cameraButton_ >= 0)
+            break;
         const float direction = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.f : 1.f;
         if (pointerOnViewport())
-            host_.camera({}, false, direction * event.wheel.y);
+            viewportEvent(Pointer::wheel, {}, direction * event.wheel.y);
         else
             context_->ProcessMouseWheel({-direction * event.wheel.x, -direction * event.wheel.y}, modifiers);
         break;
     }
     case SDL_EVENT_KEY_DOWN:
+        if (cameraButton_ >= 0) {
+            if (event.key.key == SDLK_ESCAPE)
+                viewportEvent(Pointer::cancel);
+            break;
+        }
         if (!event.key.repeat && !typing_ && formKey(event.key.key, modifiers))
             break;
         if (data_.unsaved)
@@ -115,6 +142,15 @@ void ShellDocument::process(const SDL_Event &event, unsigned sdlModifiers) {
         if (!form_.empty()) {
             context_->ProcessKeyDown(RmlSdlSystemInterface::key(event.key.key), modifiers);
             break;
+        }
+        if (!event.key.repeat && !typing_ && active_.empty() && !system_.editing() && !data_.locked &&
+            !(modifiers & (Rml::Input::KM_CTRL | Rml::Input::KM_ALT))) {
+            constexpr std::array keys{SDLK_Q, SDLK_W, SDLK_E, SDLK_R, SDLK_X};
+            const auto found = std::ranges::find(keys, event.key.key);
+            if (found != keys.end()) {
+                host_.tool(int(found - keys.begin()));
+                break;
+            }
         }
         if (key(event.key.key, modifiers, event.key.repeat))
             break;
@@ -139,6 +175,9 @@ void ShellDocument::process(const SDL_Event &event, unsigned sdlModifiers) {
         context_->ProcessTextInput(Rml::String(event.text.text));
         break;
     case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+        if (cameraButton_ >= 0)
+            break; // SDL auto-capture keeps routing the owning button until release.
+        [[fallthrough]];
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         suspend();
         break;
@@ -149,7 +188,9 @@ void ShellDocument::process(const SDL_Event &event, unsigned sdlModifiers) {
 
 void ShellDocument::suspend() {
     cancel();
-    if (split_ != Split::none || cameraButton_ >= 0)
+    if (cameraButton_ >= 0)
+        viewportEvent(Pointer::cancel);
+    if (split_ != Split::none)
         for (const int button : {0, 1, 2})
             context_->ProcessMouseButtonUp(button, 0);
     cameraButton_ = -1;
@@ -185,6 +226,9 @@ void ShellDocument::click(Rml::Element &node) {
     if (node.HasAttribute("disabled"))
         return;
     const auto &id = node.GetId();
+    for (int i = 0; i < int(tools.size()); ++i)
+        if (id == tools[i])
+            host_.tool(i);
     constexpr std::pair<std::string_view, Action> transport[]{{"btn-play", Action::play},
                                                               {"btn-pause", Action::pause},
                                                               {"btn-step", Action::step},

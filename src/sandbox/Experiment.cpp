@@ -35,7 +35,7 @@ std::vector<std::string> passNames(const Manifest& manifest) {
 
 Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExtent2D extent, CameraConfig config,
     TextureCache& cache, const Experiment* previous, bool forceAssets, SceneDocument* scene, ShaderCompiler& compiler,
-    Telemetry* telemetry)
+    Telemetry* telemetry, bool picking)
     : draw(gpu, extent), name(manifest.name), camera(config), profiler(gpu, passNames(manifest)),
       gpu_(gpu), cache_(cache), resources_([&] {
           const TelemetrySpan load(telemetry, "resource_load", manifest.name);
@@ -67,7 +67,7 @@ Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExt
     if (scene) {
         view2D = scene->camera2D;
         const TelemetrySpan load(telemetry, "resource_load", "scene_meshes");
-        scene_ = std::make_unique<SceneGpu>(gpu, manifest, *scene);
+        scene_ = std::make_unique<SceneGpu>(gpu, manifest, *scene, picking);
     }
     if (manifest.pbrEnvironment) {
         environment_ = cache.environment(gpu, compiler, EnvironmentMaps::key(*scene), forceAssets);
@@ -138,8 +138,12 @@ Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExt
             meshes_.at(spec.graphics->mesh).get() : nullptr;
         passes.push_back(std::make_unique<ExperimentPass>(gpu, pool, manifest, spec, compile(compiler, spec),
             std::move(layouts[i]), resources_, extent, mesh, scene_.get(), scene));
-        if (auto* depth = passes.back()->depthImage())
+        if (auto* depth = passes.back()->depthImage()) {
             executor_.depth.emplace(depthResource(spec), depth);
+            if (spec.graphics->sceneSource && !spec.outputs.empty() &&
+                depth->extent.width == extent.width && depth->extent.height == extent.height)
+                sceneDepth_ = depthResource(spec);
+        }
         for (auto& use : graph_.passes[i].uses) {
             for (const auto& binding : passes.back()->bindings()) {
                 if (binding.resource == use.resource && binding.alternate == use.alternate)
@@ -247,6 +251,19 @@ const GpuImage& Experiment::prepareSample(VkCommandBuffer commands, const std::s
     const rg::UseOf use{targetId, rg::Use::sampled_read, rg::fragment};
     executor_.apply(commands, planner_.before(graph_, {&use, 1}), resources_);
     return image;
+}
+
+void Experiment::retainSceneDepth() {
+    if (!sceneDepth_.empty())
+        executor_.depth.at(sceneDepth_)->preserveDepth = true;
+}
+
+const GpuImage* Experiment::prepareSceneDepth(VkCommandBuffer commands) {
+    if (sceneDepth_.empty() || target(sceneDepth_).layout == VK_IMAGE_LAYOUT_UNDEFINED)
+        return nullptr;
+    const rg::UseOf use{sceneDepth_, rg::Use::depth_load};
+    executor_.apply(commands, planner_.before(graph_, {&use, 1}), resources_);
+    return &target(sceneDepth_);
 }
 
 void Experiment::prepareReadback(VkCommandBuffer commands) {

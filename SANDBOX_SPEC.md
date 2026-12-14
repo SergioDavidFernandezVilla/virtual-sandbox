@@ -315,13 +315,15 @@ Recent projects and `standalone_layout.ini` are stored in the SDL preference dir
 | Workspace | Docking and saved layout | Split panels, reloadable RML/RCSS, optional DOM inspection | None |
 | Scene editing | Outliner, Inspector, undo/redo | Typed creation, rename, duplicate, reparent, components, asset references and undoable gestures | MCP `scene_command` |
 | Save a scene | Editor or MCP | File menu, Ctrl+S, Save As, pending changes dialog or MCP | MCP |
-| Viewport | Target selection, navigation, picking, guides and gizmos | Target selection and camera navigation | Final image readback |
+| Viewport | Target selection, navigation, picking, guides and gizmos | Target selection, 2D/3D picking, camera axes, optional Vulkan guides and Local/World gizmos | Final image readback |
 | Playback | Play, Pause, Step, Stop | Play, Pause, Step, Stop | Advance using frames or jobs |
 | Assets | Grid/list, assignment, instantiation and file operations | Grid/list, filter, thumbnails, open, assign and instantiate | Manifest resources and MCP metadata |
 | Diagnostics | Console, shader errors, profiler and MCP job controls | Console, shader errors, GPU bars, neural loss chart and MCP status | Reports, MCP and optional telemetry |
 | Native MCP and captures | 15 tools, DrawImage | 15 tools, DrawImage | 15 tools, DrawImage and CLI PNG |
 
-Headless takes precedence over either UI selector. RmlUi loads its module only for an interactive window. RmlUi uses declarative path forms. New Scene (Ctrl+N) creates a file before editing. Open (Ctrl+O), Back to Project Hub and Exit offer Save, Discard or Cancel for modified scenes. Save As (Ctrl+Shift+S) accepts a new .vsb.toml destination. F2 renames the selection and Ctrl+D duplicates its subtree. The camera is global. Native Vulkan guides and gizmos remain outside this phase. Scene persistence via MCP uses `scene_command` with a single `save` operation in Edit. Play and Paused restrict mutation.
+Headless takes precedence over either UI selector. RmlUi loads its module only for an interactive window. RmlUi uses declarative path forms. New Scene (Ctrl+N) creates a file before editing. Open (Ctrl+O), Back to Project Hub and Exit offer Save, Discard or Cancel for modified scenes. Save As (Ctrl+Shift+S) accepts a new .vsb.toml destination. F2 renames the selection and Ctrl+D duplicates its subtree. The camera is global. Scene persistence via MCP uses `scene_command` with a single `save` operation in Edit. Play and Paused restrict mutation.
+
+In the RmlUi Workspace, click the final image to pick a visible mesh or the top sprite. Click empty space to clear selection. An orbit or pan consumes the drag. Use **Overlays** (`viewport-overlays`, initially off) to show the XZ grid, selection outline and camera axes in 3D. Sprites use a 2D frame. Click an axis tip to align the view, or **Reset** to restore the camera. Q selects, W moves, E rotates, R scales and X switches Local/World. Choosing a transform tool enables guides. Drag a handle to preview the edit, release to record one undo step or press Esc to cancel. A world edit that would require shear retains the last representable transform. Play and Pause hide guides. The preference returns in Edit. PNG and MCP captures always read the unmodified final image.
 
 ### Workspace tools
 

@@ -12,8 +12,8 @@
 namespace vsb::rg {
 enum class Kind { image, buffer, depth };
 enum class Lifetime { transient, persistent, external };
-enum class Use { color_write, depth_write, sampled_read, storage_read, storage_write, transfer_src, transfer_dst };
-enum class Layout { undefined, general, color, depth, sampled, transfer_src, transfer_dst };
+enum class Use { color_write, depth_write, sampled_read, storage_read, storage_write, transfer_src, transfer_dst, depth_load };
+enum class Layout { undefined, general, color, depth, sampled, transfer_src, transfer_dst, depth_readonly };
 enum Stage : unsigned { compute = 1, vertex = 2, fragment = 4, color_output = 8,
     early_depth = 16, late_depth = 32, copy = 64, clear = 128 };
 enum Access : unsigned { color_read = 1, color_write = 2, depth_read = 4, depth_write = 8,

@@ -14,6 +14,8 @@ Desired desired(Kind kind, const UseOf& use) {
     switch (use.use) {
     case Use::color_write:
         return {Layout::color, {color_output, color_write | ((use.load || use.blend) ? color_read : 0u)}};
+    case Use::depth_load:
+        return {Layout::depth_readonly, {early_depth | late_depth, depth_read}};
     case Use::depth_write:
         return {Layout::depth, {early_depth | late_depth, depth_read | depth_write}};
     case Use::sampled_read: return {Layout::sampled, {use.stages, sampled_read}};
@@ -96,13 +98,13 @@ void Planner::finish(std::span<const UseOf> uses) {
 
 const char* name(Use use) {
     constexpr const char* names[]{"color_write", "depth_write", "sampled_read", "storage_read",
-                                  "storage_write", "transfer_src", "transfer_dst"};
+                                  "storage_write", "transfer_src", "transfer_dst", "depth_load"};
     return names[static_cast<unsigned>(use)];
 }
 
 const char* name(Layout layout) {
     constexpr const char* names[]{"undefined", "general", "color_attachment", "depth_attachment",
-                                  "shader_read_only", "transfer_src", "transfer_dst"};
+                                  "shader_read_only", "transfer_src", "transfer_dst", "depth_read_only"};
     return names[static_cast<unsigned>(layout)];
 }
 }

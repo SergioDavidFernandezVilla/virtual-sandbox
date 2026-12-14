@@ -65,6 +65,8 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
         const auto status = listener_ ? std::optional(listener_->status()) : std::nullopt;
         const auto* mcpStatus = status ? &*status : listenerStartupError_;
         if (present->rml) {
+            if (experiment && !sandbox.playback().active())
+                experiment->retainSceneDepth();
             present->rml->begin(slot, present->chain.extent, mcpStatus, mcp_, delta,
                                 sample ? &sample->ui : nullptr);
             viewport = &present->rml->viewport();
@@ -110,7 +112,8 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
             const bool depth = image.aspect == VK_IMAGE_ASPECT_DEPTH_BIT && !viewport->target.name.starts_with('@');
             const bool field = experiment->neural() && viewport->target.name == "field";
             if (present->rml)
-                present->rml->renderInterface().bindViewport(image, final, experiment->premultipliedOutput(), field, depth);
+                present->rml->renderInterface().bindViewport(present->rml->compose(commands, image), final,
+                                                             experiment->premultipliedOutput(), field, depth);
             else
                 present->overlay->bindViewport(slot, image, final, experiment->premultipliedOutput(), depth, field);
         }

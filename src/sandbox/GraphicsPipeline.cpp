@@ -14,7 +14,7 @@ VkShaderModule shaderModule(const VulkanContext& gpu, DeletionQueue& cleanup, co
 
 VkPipeline graphicsPipeline(const VulkanContext& gpu, VkPipelineLayout layout, const GraphicsSpec& spec,
     const ShaderBinary& vertex, const ShaderBinary& fragment, const ShaderLayout& reflected,
-    std::span<const VkFormat> colors, bool premultiplied, const VkPipelineVertexInputStateCreateInfo* customInput) {
+    std::span<const VkFormat> colors, bool premultiplied, const VkPipelineVertexInputStateCreateInfo* customInput, bool readOnlyDepth) {
     DeletionQueue temporary;
     std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
     stages[0].sType = stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -72,7 +72,7 @@ VkPipeline graphicsPipeline(const VulkanContext& gpu, VkPipelineLayout layout, c
     VkPipelineDepthStencilStateCreateInfo depth{};
     depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     depth.depthTestEnable = depth.depthWriteEnable = spec.depth ? VK_TRUE : VK_FALSE;
-    depth.depthWriteEnable = spec.depth && !spec.skybox && !spec.transparent;
+    depth.depthWriteEnable = spec.depth && !readOnlyDepth && !spec.skybox && !spec.transparent;
     depth.depthCompareOp = spec.skybox ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL;
 
     VkPipelineColorBlendAttachmentState attachment{};
@@ -99,7 +99,7 @@ VkPipeline graphicsPipeline(const VulkanContext& gpu, VkPipelineLayout layout, c
     rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
     rendering.colorAttachmentCount = static_cast<std::uint32_t>(colors.size());
     rendering.pColorAttachmentFormats = colors.data();
-    rendering.depthAttachmentFormat = spec.depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_UNDEFINED;
+    rendering.depthAttachmentFormat = (spec.depth || readOnlyDepth) ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_UNDEFINED;
     VkGraphicsPipelineCreateInfo pipeline{};
     pipeline.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
     pipeline.pNext = &rendering;
@@ -147,7 +147,7 @@ void beginGraphics(VkCommandBuffer commands, std::span<ImageResource* const> col
         z.imageView = depth->view;
         z.imageLayout = depth->layout;
         z.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        z.storeOp = depth->inspectable ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        z.storeOp = (depth->inspectable || depth->preserveDepth) ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
         z.clearValue.depthStencil = {0.0f, 0};
     }
 

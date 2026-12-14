@@ -100,7 +100,9 @@ h1 { line-height: 20dp; }
 #experiment-detail, #ui-notice { margin: 8dp 13dp; color: #bac2d1; white-space: pre-wrap; }
 #ui-notice { color: #ead5a9; }
 #viewport-toolbar { display: flex; align-items: center; }
-#viewport-toolbar h1 { display: inline-block; margin-right: 16dp; }
+#viewport-toolbar button { padding: 0 5dp; height: 22dp; margin-right: 2dp; font-size: 12dp; }
+#viewport-toolbar button.chosen { background-color: #355375; color: #e0f0ff; }
+#viewport-toolbar { overflow: hidden; }
 #viewport-toolbar label { color: #bac2d1; margin-right: 4dp; }
 #view-target {
     display: inline-block;

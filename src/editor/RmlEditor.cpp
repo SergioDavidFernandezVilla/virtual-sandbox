@@ -98,9 +98,12 @@ void RmlEditor::suspendViewport() {
 
 void RmlEditor::update() {
     syncScene();
+    if (interaction_.gesture != Gesture::idle &&
+        (viewport_.jobBusy || leave_.pending || dragGeneration_ != runtime_.generation())) cancelDrag();
     if (viewport_.jobBusy)
         scene_.history().cancelPreview(PreviewSource::inspector);
     for (const auto &event : std::exchange(actions_, {})) {
+        cancelDrag();
         auto &play = runtime_.playback();
         try {
             if (const auto *change = std::get_if<rml::Edit>(&event)) {
@@ -176,6 +179,7 @@ void RmlEditor::refreshDimensions(VkExtent2D extent) {
     const float scale = SDL_GetWindowDisplayScale(window_);
     const rml::Point density{static_cast<float>(extent.width) / std::max(1, width),
                              static_cast<float>(extent.height) / std::max(1, height)};
+    scale_ = scale > 0 ? scale : 1.f;
     document_->dimensions({static_cast<int>(extent.width), static_cast<int>(extent.height)}, density,
                           std::isfinite(scale) && scale > 0 ? scale : 1.0f);
 }
@@ -255,7 +259,7 @@ void RmlEditor::begin(std::size_t slot, VkExtent2D extent, const TcpStatus *list
     const auto notice = notice_;
     const auto revision = document_->revision();
     document_->update({name, detail, notice, viewport_.target.name, viewport_.target.choices, image, mode,
-                       viewport_.jobBusy, &data, timings});
+                       viewport_.jobBusy, &data, timings, int(gizmo_.tool), gizmo_.local, visibleGuides()});
     if (document_->revision() != revision)
         notice_.clear();
     updateViewportSize();
@@ -264,6 +268,7 @@ void RmlEditor::begin(std::size_t slot, VkExtent2D extent, const TcpStatus *list
     document_->render();
     if (timings)
         timings->geometry = rml::UiTimings::elapsed(start);
+    if (visibleGuides()) refreshGuides();
     publishInspection();
 }
 } // namespace vsb

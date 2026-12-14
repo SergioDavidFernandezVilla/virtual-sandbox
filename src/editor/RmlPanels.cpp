@@ -121,7 +121,7 @@ void ShellDocument::lists() {
             tree += "<button id='fold-" + id + "'>" + (closed ? "+" : "-") + "</button>";
             links_["fold-" + id] = {Op::select, row.id};
         }
-        tree += "<button class='grow' id='entity-" + id + "'>" + escape(row.title) + "</button>";
+        tree += std::string(p.selection == row.id ? "<button class='grow selected'" : "<button class='grow'") + " id='entity-" + id + "'>" + escape(row.title) + "</button>";
         links_["entity-" + id] = {Op::select, row.id};
         if (row.visibility >= 0) {
             tree += "<button class='eye' id='visible-" + id + "'>" + (row.visibility ? "On" : "Off") + "</button>";

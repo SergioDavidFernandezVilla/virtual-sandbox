@@ -9,7 +9,7 @@ VkShaderModule shaderModule(const VulkanContext& gpu, DeletionQueue& cleanup, co
 VkPipeline graphicsPipeline(const VulkanContext& gpu, VkPipelineLayout layout, const GraphicsSpec& spec,
     const ShaderBinary& vertex, const ShaderBinary& fragment, const ShaderLayout& reflected,
     std::span<const VkFormat> colors, bool premultiplied = false,
-    const VkPipelineVertexInputStateCreateInfo* customInput = nullptr);
+    const VkPipelineVertexInputStateCreateInfo* customInput = nullptr, bool readOnlyDepth = false);
 void beginGraphics(VkCommandBuffer commands, std::span<ImageResource* const> colors, GpuImage* depth,
                    const GraphicsSpec& spec, VkExtent2D extent);
 }

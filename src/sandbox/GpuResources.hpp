@@ -11,7 +11,7 @@ struct GpuImage {
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT;
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
-    bool inspectable = true;
+    bool inspectable = true, preserveDepth = false;
 };
 
 struct ImageResource {

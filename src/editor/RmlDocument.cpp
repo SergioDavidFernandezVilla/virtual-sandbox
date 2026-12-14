@@ -82,11 +82,12 @@ bool ShellDocument::reload() {
         return rmlui_dynamic_cast<Rml::ElementFormControlInput *>(candidate->GetElementById(id));
     };
     const bool valid = candidate && system_.diagnostics() == before && !std::ranges::any_of(inspectedIds, missing) &&
-                       !std::ranges::any_of(controls, missing) && input("outliner-search") && input("assets-search") &&
-                       input("console-search") && !missing("center-panel") && !missing("view-wrap") &&
-                       !missing("status-resolution") && !missing("status-fps") && !missing("status-gpu") &&
-                       !missing("status-memory") && !missing("mesh-actions") && input("hub-name") && input("hub-folder") &&
-                       input("hub-search") && input("form-path") && input("form-pipeline") &&
+                       !std::ranges::any_of(tools, missing) && !std::ranges::any_of(controls, missing) &&
+                       input("outliner-search") && input("assets-search") && input("console-search") &&
+                       !missing("center-panel") && !missing("view-wrap") && !missing("status-resolution") &&
+                       !missing("status-fps") && !missing("status-gpu") && !missing("status-memory") &&
+                       !missing("mesh-actions") && input("hub-name") && input("hub-folder") && input("hub-search") &&
+                       input("form-path") && input("form-pipeline") &&
                        rmlui_dynamic_cast<Rml::ElementFormControlSelect *>(candidate->GetElementById("view-target"));
     if (!valid) {
         if (candidate)
@@ -98,6 +99,7 @@ bool ShellDocument::reload() {
     auto previousNodes = std::move(mounted_);
     mounted_.clear();
     document_ = candidate;
+    for (auto id : tools) mounted_.emplace(id,candidate->GetElementById(id));
     for (auto id : inspectedIds)
         mounted_.emplace(id, candidate->GetElementById(id));
     for (auto id : {"center-panel", "view-wrap", "mesh-actions", "status-resolution", "status-fps", "status-gpu",
@@ -115,7 +117,7 @@ bool ShellDocument::reload() {
         return false;
     }
     if (previous) {
-        cancel();
+        suspend();
         listsDirty_ = true;
         schema_.clear();
         catalogHtml_.clear();
@@ -134,6 +136,7 @@ bool ShellDocument::reload() {
     }
     document_->AddEventListener("click", this);
     element("view-target")->AddEventListener("change", this);
+    imageSize_ = {}; // The replacement image node still needs its first fit.
     targets_.clear();
     ++revision_;
     return true;
@@ -233,6 +236,14 @@ void ShellDocument::update(const Model &model) {
     enabled(*element("btn-pause"), active && model.mode == Mode::play);
     enabled(*element("btn-step"), active && model.mode == Mode::paused);
     enabled(*element("btn-stop"), active && model.mode != Mode::edit);
+    for (int i = 0; i < int(tools.size()); ++i) {
+        auto *button = element(tools[i]);
+        enabled(*button, active && model.mode == Mode::edit && model.target == "final" &&
+                             (i == 6 || (model.panels && model.panels->scene)));
+        button->SetClass("chosen", i < 4 ? model.tool == i : i == 5 && model.guides);
+        if (i == 4)
+            text(*button, model.local ? "Local" : "World");
+    }
     auto *targets = static_cast<Rml::ElementFormControlSelect *>(element("view-target"));
     if (!std::ranges::equal(targets_, model.targets)) {
         targets_.assign(model.targets.begin(), model.targets.end());

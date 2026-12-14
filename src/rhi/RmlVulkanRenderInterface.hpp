@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/RmlUiBridge.hpp"
+#include "editor/Gizmo.hpp"
 #include "rhi/Frame.hpp"
 #include "sandbox/GpuResources.hpp"
 #include "rhi/Thumbnails.hpp"
@@ -16,6 +17,7 @@ public:
     void configure(VkFormat format);
     void begin(std::size_t slot);
     void bindViewport(const GpuImage& image, bool final, bool premultiplied, bool signedField, bool depth);
+    const GpuImage& compose(VkCommandBuffer, const GpuImage&, class Experiment&, const Guides&);
     void releaseViewport();
     void render(VkCommandBuffer commands, VkImageView target, VkExtent2D extent);
 
@@ -68,6 +70,21 @@ private:
     std::map<rml::Handle, Texture> textures_;
     std::vector<Draw> draws_;
     std::size_t borrowed_{};
+    struct OverlaySlot {
+        DeletionQueue resources;
+        GpuImage color, mask;
+        VkDescriptorSet source{}, silhouette{};
+        VkBuffer buffer{};
+        VmaAllocation memory{};
+        void* mapped{};
+    };
+    struct OverlayPipelines {
+        VkPipeline copy{}, grid{}, mask{}, outline{}, handles{};
+    };
+    OverlayPipelines& overlayPipelines(bool depth);
+    VkPipelineLayout overlayLayout_{};
+    std::array<OverlayPipelines, 2> pipelines_{};
+    std::array<OverlaySlot, MAX_FRAMES_IN_FLIGHT> overlays_{};
     // Destroy first so entry cleanup can still release descriptors and unregister handles.
     std::unique_ptr<Thumbnails> thumbnails_;
 };

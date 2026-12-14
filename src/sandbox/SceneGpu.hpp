@@ -32,10 +32,12 @@ struct PbrDraw {
 };
 class SceneGpu {
 public:
-    SceneGpu(const VulkanContext& gpu, const Manifest& pipeline, SceneDocument& scene);
+    SceneGpu(const VulkanContext& gpu, const Manifest& pipeline, SceneDocument& scene, bool picking = false);
     ~SceneGpu();
+    const PickMeshes& pickMeshes() const { return pickMeshes_; }
     void prepareMesh(const std::string& name);
     void prepareFrame();
+    const GpuMesh& mesh(const std::string& name) const { return *meshes_.at(name); }
     std::filesystem::path meshPath(const std::string& name) const;
     const std::vector<const GpuMesh*>& draws() const { return draws_; }
     VkDescriptorBufferInfo objects() const;
@@ -58,6 +60,8 @@ private:
     void upload(Buffer& buffer, const void* data, VkDeviceSize bytes);
     const VulkanContext& gpu_;
     SceneDocument& document_;
+    bool picking_;
+    PickMeshes pickMeshes_;
     std::map<std::string, std::filesystem::path> aliases_;
     DeletionQueue materialCleanup_;
     VkDescriptorSetLayout materialLayout_ = VK_NULL_HANDLE;
