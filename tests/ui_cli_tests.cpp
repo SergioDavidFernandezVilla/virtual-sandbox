@@ -15,17 +15,14 @@ vsb::CliOptions parse(std::string flag, bool headless = false) {
 }
 
 int main() {
-    using vsb::UiBackend;
-    if (parse("").ui != UiBackend::imgui || parse("--ui=imgui").ui != UiBackend::imgui ||
-        parse("--ui=rmlui").ui != UiBackend::rmlui || !parse("--ui=rmlui", true).headless)
+    if (parse("").headless || parse("--ui=rmlui").headless || !parse("--ui=rmlui", true).headless)
         return 1;
-    for (const auto flag : {"--ui=", "--ui=other", "--ui"}) {
+    for (const auto flag : {"--ui=", "--ui=other", "--ui", "--ui=imgui"}) {
         try {
             parse(flag);
             return 2;
         } catch (const std::runtime_error& error) {
-            const std::string message = error.what();
-            if (message.find("--ui=imgui") == std::string::npos || message.find("--ui=rmlui") == std::string::npos)
+            if (std::string(error.what()).find("Omit --ui to use RmlUi") == std::string::npos)
                 return 3;
         }
     }

@@ -11,18 +11,6 @@
 #include <string>
 
 namespace vsb {
-enum class EditorActionKind {
-    hub, newProject, openProject, createProject, standalone, loadExperiment, reload, capture, exit
-};
-
-struct EditorAction {
-    EditorActionKind kind;
-    std::filesystem::path path{};
-    std::string name{};
-    ProjectTemplate type = ProjectTemplate::blank_compute;
-    std::filesystem::path assetRoot{};
-};
-
 struct PipelineStatus {
     MemoryBudget memory;
     std::optional<std::uint64_t> rss;

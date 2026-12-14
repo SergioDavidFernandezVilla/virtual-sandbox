@@ -10,6 +10,9 @@
 #include <cstdint>
 
 namespace vsb::rml {
+struct ViewportPreferences {
+    bool overlays = true;
+};
 using Values = std::array<double, 4>;
 struct Field {
     std::string group, id, label;

@@ -1,11 +1,20 @@
 #include "editor/RmlEditor.hpp"
-#include "editor/ConsolePanel.hpp"
 #include "core/PathText.hpp"
 #include "core/Report.hpp"
 #include "control/TcpBridge.hpp"
 #include "sandbox/SandboxRuntime.hpp"
 namespace vsb {
 using namespace rml;
+namespace {
+std::string diagnosticText(const ShaderError& error) {
+    auto text = error.file;
+    if (error.line)
+        text += ':' + std::to_string(error.line);
+    if (!text.empty())
+        text += '\n';
+    return text + error.message;
+}
+}
 void RmlEditor::syncScene() {
     scene_.runtime = &runtime_;
     scene_.document = runtime_.scene();

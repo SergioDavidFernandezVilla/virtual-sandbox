@@ -15,9 +15,12 @@ RmlEditor::RmlEditor(SDL_Window *window, const VulkanContext &gpu, SandboxRuntim
                      bool protectUnsaved, const std::filesystem::path &config, std::optional<Project> &project)
     : manager_(config), project_(project), window_(window), runtime_(runtime), report_(report),
       protectUnsaved_(protectUnsaved), render_(gpu) {
+    gizmo_.tool = Tool::move;
     const auto *root = SDL_getenv("VSB_RML_ASSETS");
     if (const auto *path = SDL_getenv("VSB_RML_INSPECT"))
         inspection_ = pathFromText(path);
+    if (const auto *path = SDL_getenv("VSB_RML_INPUT"); path && !inspection_.empty())
+        inputFile_ = pathFromText(path);
     const auto *executable = SDL_GetBasePath();
     if (!executable)
         throw std::runtime_error(SDL_GetError());
@@ -98,6 +101,8 @@ void RmlEditor::suspendViewport() {
 
 void RmlEditor::update() {
     syncScene();
+    if (!inputFile_.empty())
+        inspectInput();
     if (interaction_.gesture != Gesture::idle &&
         (viewport_.jobBusy || leave_.pending || dragGeneration_ != runtime_.generation())) cancelDrag();
     if (viewport_.jobBusy)

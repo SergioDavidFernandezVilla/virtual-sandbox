@@ -104,8 +104,6 @@ CTestTestfile.cmake
 # --- Shaders compilados (si se compilan en build/runtime y no se versionan) ---
 *.spv
 
-# --- Dear ImGui y estado local del editor ---
-imgui.ini
 
 # --- Capturas, salidas headless y logs temporales ---
 *.log

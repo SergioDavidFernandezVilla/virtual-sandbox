@@ -29,14 +29,14 @@ Expect a non-uniform PNG and a JSON report with `status: ok`, `frames_rendered: 
 
 ### Editor and projects
 
-Run `& $exe` to open the Dear ImGui Project Hub. The default `--ui=imgui` workspace supports scene saving, docking, picking and gizmos. Try the experimental workspace with the same scene:
+Start the RmlUi Project Hub without arguments, or open the Workspace directly.
 
 ```powershell
-& $exe --ui=imgui --run experiments/pbr_showcase/scene.vsb.toml
-& $exe --ui=rmlui --run experiments/pbr_showcase/scene.vsb.toml
+& $exe
+& $exe --run experiments/pbr_showcase/scene.vsb.toml
 ```
 
-The windowed RmlUi backend loads the adjacent `vsb_rmlui` module with RmlUi 6.3 and FreeType 2.14.3. Reusable controls support undoable gestures in the Inspector. The Outliner, Assets, Console, Shader Errors, Profiler and MCP panels share the workspace with a viewport and playback controls. Vulkan thumbnails use a frame-aware LRU cache. Open an experiment or project directly and use MCP to save scene edits. See the [backend matrix](SANDBOX_SPEC.md#backend-capabilities) for limits.
+The adjacent `vsb_rmlui` module contains RmlUi 6.3 and FreeType 2.14.3. Use File or Ctrl+S to save a scene. Vulkan 1.3 overlays are on by default in Edit. Selecting a mesh or sprite shows the move gizmo. Press W, E or R to move, rotate or scale it. The Overlays switch hides guides, and Play hides them automatically until Stop. See [editor capabilities](SANDBOX_SPEC.md#backend-capabilities).
 
 `--headless` skips SDL video, the surface, swapchain and editor modules, including when paired with `--ui=rmlui`. The RGBA regression suite checks exact frame-4 output for the 2D and PBR scenes at 697 x 456.
 
@@ -49,7 +49,7 @@ Use `--run` to open a demo directly, or create a project from a template and ren
   --headless --out build/project.png --report build/project.json --quiet
 ```
 
-Use `--project` and `--config-dir` in windowed mode to open the project Workspace. The viewport displays `DrawImage`, which also supplies captures. Captures export the experiment's render without the editor overlay.
+Use `--config-dir` to isolate recent projects. Windowed composition keeps the editor guides separate from `DrawImage`, the source of MCP captures and headless PNGs.
 
 ### Bundled experiments
 
@@ -73,7 +73,7 @@ flowchart LR
     CLI[CLI and execution modes] --> Engine[Engine on the main thread]
     RPC[MCP over stdio or TCP loopback] --> Queue[ControlQueue]
     Queue --> Engine
-    Engine -->|window| Editor[SDL3 with ImGui or RmlUi]
+    Engine -->|window| Editor[SDL3, RmlUi and Vulkan overlays]
     Engine --> Runtime[SandboxRuntime]
     Editor --> Scene[ECS scene and CommandBus]
     Engine --> Scene
@@ -113,7 +113,7 @@ To keep the engine running, start `& $exe --headless --listen 127.0.0.1:7777` an
 |---|---|
 | `VULKAN_SDK` | Helps CMake locate the SDK. At runtime, the engine looks for `glslc` or `slangc` in `Bin` on Windows or `bin` on other systems. |
 | `PATH` | Locates build tools and provides a fallback lookup for shader compilers. The neural experiment requires `slangc`. |
-| `SystemRoot` | Windows provides this variable. The editor uses it to locate Segoe UI. |
+| `VSB_RML_INSPECT` | Optional JSON snapshot path for DOM geometry, viewport state and resource counters. |
 | `--config-dir` | Overrides the SDL preference directory for editor state. |
 
 The application stores local configuration in TOML. The experiments include their manifests and sample assets.
@@ -132,7 +132,7 @@ python -B scripts/sync_arch_skill.py --check
 git diff --check
 ```
 
-CTest registers 34 tests per configuration, including CPU checks, real RML and RCSS document tests, MCP jobs and Vulkan render smoke tests. Run the five MCP scripts above for each executable. They require Python 3, PowerShell 7, Vulkan and loopback access.
+CTest registers 42 tests per configuration, including CPU checks, real RML and RCSS document tests, MCP jobs and Vulkan render smoke tests. Run the five MCP scripts above for each executable. They require Python 3, PowerShell 7, Vulkan and loopback access.
 
 For full GPU and interactive coverage use a visible Windows desktop at 100% scaling. Run these commands for each build with the matching `$exe` and a separate output directory.
 
@@ -141,10 +141,12 @@ python tests/pbr_smoke.py $exe build/checks/pbr
 python tests/neural_smoke.py $exe
 python tests/editor_play.py $exe
 python tests/editor_visibility.py $exe
-python tests/editor_pbr.py $exe build/checks/window
+python tests/editor_pbr.py $exe
 python tests/editor_neural.py $exe
 python tests/editor_rmlui_smoke.py $exe
 python tests/editor_rmlui_panels.py $exe
+python tests/editor_rmlui_workflows.py $exe
+python tests/editor_rmlui_viewport.py $exe
 ```
 
-The RmlUi scripts use DOM rectangles and real window input to check layout, playback, editing, module isolation and pixel parity. [Benchmarks](docs/BENCHMARKS.md) includes the paired Debug and Release editor runs, headless references and MCP latency measurements.
+Window tests dispatch SDL events to RmlUi using DOM IDs, measured rectangles and acknowledged actions. They require no pointer positioning or foreground focus. The panels test runs both exact RGBA checks from an isolated executable directory without the UI module. [Benchmarks](docs/BENCHMARKS.md) records the Release baseline and the historical migration comparison.

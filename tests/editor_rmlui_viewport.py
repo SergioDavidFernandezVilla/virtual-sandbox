@@ -3,10 +3,9 @@ from pathlib import Path
 import sys
 import time
 
-import editor_rmlui_smoke as smoke
-from editor_play import user
+from rml_driver import run
 from editor_rmlui_panels import ctrl
-from editor_rmlui_smoke import wait
+from rml_driver import wait
 from pbr_smoke import ROOT, SHOWCASE, render
 from render_smoke import pixels
 
@@ -17,7 +16,7 @@ def exercise(win, client, assets, out, neural):
 
     def press(point, delta=None, escape=False):
         win.mouse(point)
-        user.mouse_event(2, 0, 0, 0, 0)
+        win.point("down", point)
         try:
             time.sleep(.13)
             if delta:
@@ -27,7 +26,7 @@ def exercise(win, client, assets, out, neural):
                     assert view()["transform"] != before
                     win.key(27)
         finally:
-            user.mouse_event(4, 0, 0, 0, 0)
+            win.point("up", tuple(a+b for a, b in zip(point, delta or (0, 0))))
         time.sleep(.2)
 
     def shot(name):
@@ -47,12 +46,10 @@ def exercise(win, client, assets, out, neural):
         entry = next(k for k, v in win.dom()["elements"].items()
                      if k.startswith("entry-") and name in v["text"])
         win.click(entry)
-        wait(lambda: win.node("viewport-image")["visible"], bool)
-        time.sleep(.7)
+        win.ready()
 
-    time.sleep(.9)
     x, y, w, h = win.node("viewport-image")["rect"]
-    assert not view()["overlays"]
+    assert view()["overlays"]
     print("Viewport", x, y, w, h, flush=True)
     press((x+w//2-round(.13*h), y+h//2-round(.06*h)))
     assert win.dom()["selected"] == "metal", win.dom()["selected"]
@@ -62,10 +59,8 @@ def exercise(win, client, assets, out, neural):
     press((x+20, y+20))
     assert not win.dom()["selected"]
     win.click("entity-metal")
-    win.click("viewport-overlays")
     wait(view, lambda v: v["overlays"])
-    win.click("viewport-translate")
-    wait(view, lambda v: v["tool"] == 1)
+    assert view()["tool"] == 1
     overlay = shot("translate")
     expected = render(EXE, out, "reference", SHOWCASE / "scene.vsb.toml", (w, h))
     # Fixed camera at 1280x720, with the native 816x454 image. Compare regions
@@ -124,9 +119,9 @@ def exercise(win, client, assets, out, neural):
     win.drag("viewport-image", 30, 12)
     assert win.dom()["selected"] == "metal"
     win.resize(1000, 640)
-    time.sleep(.5)
+    win.ready()
     win.resize(1280, 720)
-    time.sleep(.5)
+    win.ready()
     win.drag("split-right", -20)
     win.drag("split-right", 20)
     time.sleep(.6)
@@ -161,5 +156,4 @@ if __name__ == "__main__":
     EXE = Path(sys.argv[1]).resolve()
     output = ROOT / "build" / "viewport" / EXE.parent.name
     output.mkdir(parents=True, exist_ok=True)
-    smoke.exercise = exercise
-    smoke.run(EXE, output, "viewport", SHOWCASE / "scene.vsb.toml")
+    run(EXE, output, "viewport", SHOWCASE / "scene.vsb.toml", exercise)

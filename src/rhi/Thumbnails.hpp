@@ -11,7 +11,7 @@ namespace vsb {
 struct GpuImage;
 class Thumbnails final : public ThumbnailSource {
 public:
-    Thumbnails(const VulkanContext& gpu, VkSampler sampler);
+    explicit Thumbnails(const VulkanContext& gpu);
     using Register = std::function<std::uint64_t(const GpuImage&, DeletionQueue&)>;
     Register registerRml;
     ~Thumbnails();
@@ -38,7 +38,6 @@ private:
     };
     void run(std::stop_token stop);
     const VulkanContext& gpu_;
-    VkSampler sampler_;
     std::array<Entry,64> entries_;
     std::array<DeletionQueue, MAX_FRAMES_IN_FLIGHT> staging_;
     std::size_t slot_{};

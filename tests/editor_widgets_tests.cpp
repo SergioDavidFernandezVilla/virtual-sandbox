@@ -1,11 +1,11 @@
-#include "editor/EditorWidgets.hpp"
+#include "editor/RmlControls.hpp"
 #include "TestDirectory.hpp"
-using namespace vsb;
+
 int main() {
-    float axes[]{-12.f,4.f,.5f};
-    test::check(widgets::resetAxis(axes[1],false) && axes[1]==0.f,"reset position");
-    test::check(!widgets::resetAxis(axes[1],false) && axes[0]==-12.f && axes[2]==.5f,"isolated no-op");
-    test::check(widgets::resetAxis(axes[2],true) && axes[2]==1.f,"reset scale");
-    test::check(std::string_view(widgets::numberFormat(2))=="%.3g","compact format");
-    test::check(std::string_view(widgets::numberFormat(4))=="%.3f","normal format");
+    using namespace vsb::rml;
+    vsb::test::check(ViewportPreferences{}.overlays, "Edit starts with viewport guides");
+    vsb::test::check(matches("Polished Copper", "copp"), "case-insensitive filter");
+    vsb::test::check(!matches("Copper", "Ceramic"), "exclude unrelated assets");
+    auto color = rgb(hsv({1., .5, 0., 1.}));
+    vsb::test::check(std::abs(color[1] - .5) < 1e-6, "color picker round trip");
 }

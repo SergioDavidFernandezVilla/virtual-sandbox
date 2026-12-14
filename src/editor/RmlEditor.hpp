@@ -25,8 +25,10 @@ class RmlEditor final : private rml::SystemHost {
     void projectRoot(std::filesystem::path root) { scene_.projectRoot = std::move(root); }
     void process(const SDL_Event &event);
     void update();
+    void requestPlay() { action(rml::Action::play); }
     void requestClose() { action(rml::Action::exit); }
     void suspendViewport();
+    bool awaitingLeaveDecision() const { return leave_.pending.has_value(); }
     bool exiting() const { return exiting_; }
     ViewportState &viewport() { return viewport_; }
     RmlVulkanRenderInterface &renderInterface() { return render_; }
@@ -75,7 +77,7 @@ class RmlEditor final : private rml::SystemHost {
     Gizmo gizmo_, drag_;
     Guides guides_;
     Interaction interaction_;
-    bool overlays_{};
+    rml::ViewportPreferences preferences_;
     glm::vec2 pointer_{-100,-100};
     float scale_ = 1;
     std::string dragId_;
@@ -94,6 +96,9 @@ class RmlEditor final : private rml::SystemHost {
     void camera(rml::Point delta, bool pan, float wheel) override;
     void refreshDimensions(VkExtent2D extent);
     void publishInspection();
+    void inspectInput();
+    std::filesystem::path inputFile_;
+    uint64_t acknowledged_{};
     void updateViewportSize();
 
     SDL_Window *window_;

@@ -3,8 +3,6 @@
 #include "sandbox/AssetUpload.hpp"
 #include "sandbox/GpuResources.hpp"
 #include "sandbox/NeuralModel.hpp"
-#include <imgui.h>
-#include <backends/imgui_impl_vulkan.h>
 #include <stb_image.h>
 #include <algorithm>
 #include <cstring>
@@ -52,8 +50,8 @@ void Thumbnails::Job::decode() {
         }
 }
 
-Thumbnails::Thumbnails(const VulkanContext& gpu, VkSampler sampler)
-    : gpu_(gpu), sampler_(sampler), worker_([this](std::stop_token stop) { run(stop); }) {}
+Thumbnails::Thumbnails(const VulkanContext& gpu)
+    : gpu_(gpu), worker_([this](std::stop_token stop) { run(stop); }) {}
 
 Thumbnails::~Thumbnails() {
     worker_.request_stop();
@@ -133,23 +131,14 @@ void Thumbnails::upload(VkCommandBuffer commands) {
         const auto image =
             allocateImage(gpu_, it->cleanup, job.size, drawFormat,
                           VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-        if (registerRml) {
-            auto* bytes = reinterpret_cast<unsigned char*>(job.pixels.data());
-            for (std::size_t k = 0; k < job.pixels.size(); k += 4)
-                for (int c = 0; c < 3; ++c)
-                    bytes[k + c] = static_cast<unsigned char>((bytes[k + c] * bytes[k + 3] + 127) / 255);
-        }
+        auto* bytes = reinterpret_cast<unsigned char*>(job.pixels.data());
+        for (std::size_t k = 0; k < job.pixels.size(); k += 4)
+            for (int c = 0; c < 3; ++c)
+                bytes[k + c] = static_cast<unsigned char>((bytes[k + c] * bytes[k + 3] + 127) / 255);
         const auto buffer = stageAsset(gpu_, staging_[slot_], job.pixels);
         constexpr auto dst = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
         constexpr auto read = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        std::uint64_t handle;
-        if (registerRml) {
-            handle = registerRml(image, it->cleanup);
-        } else {
-            const auto set = ImGui_ImplVulkan_AddTexture(sampler_, image.view, read);
-            it->cleanup.push([set] { ImGui_ImplVulkan_RemoveTexture(set); });
-            handle = (ImTextureID)set;
-        }
+        const auto handle = registerRml(image, it->cleanup);
         transition(commands, image.image, VK_IMAGE_LAYOUT_UNDEFINED, dst);
         VkBufferImageCopy copy{};
         copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};

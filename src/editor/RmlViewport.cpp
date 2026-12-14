@@ -4,7 +4,7 @@
 
 namespace vsb {
 bool RmlEditor::visibleGuides() const {
-    return overlays_ && runtime_.active() && runtime_.scene() && !runtime_.playback().active() && !viewport_.jobBusy &&
+    return preferences_.overlays && runtime_.active() && runtime_.scene() && !runtime_.playback().active() && !viewport_.jobBusy &&
            viewport_.target.name == "final" && viewport_.renderedImage;
 }
 
@@ -29,7 +29,7 @@ void RmlEditor::tool(int index) {
         return;
     cancelDrag();
     if (index == 5)
-        overlays_ = !overlays_;
+        preferences_.overlays = !preferences_.overlays;
     else if (index == 4)
         gizmo_.local = !gizmo_.local;
     else if (index == 6) {
@@ -40,7 +40,7 @@ void RmlEditor::tool(int index) {
     } else {
         gizmo_.tool = Tool(index);
         if (index != 0)
-            overlays_ = true;
+            preferences_.overlays = true;
     }
 }
 

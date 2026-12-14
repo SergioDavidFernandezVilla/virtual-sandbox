@@ -117,13 +117,8 @@ target_link_libraries(vsb_rmlui PRIVATE vsb_rml_document)
 
 add_executable(virtualSandbox
     src/main.cpp src/core/CliOptions.cpp
-    src/editor/ProjectPaths.cpp src/editor/EditorApp.cpp src/editor/ProjectHubPanel.cpp
-    src/editor/EditorWorkspace.cpp src/editor/EditorMenu.cpp src/editor/ViewportPanel.cpp
-    src/editor/ViewportToolbar.cpp src/editor/ViewportOverlay.cpp src/editor/EditorPlayback.cpp src/editor/ContentBrowserPanel.cpp
-    src/editor/ExperimentWidgets.cpp src/editor/InspectorPanel.cpp src/editor/EditorWidgets.cpp src/editor/EditorIcons.cpp src/editor/EntityInspector.cpp src/editor/HierarchyPanel.cpp
-    src/editor/AssetsPanel.cpp src/editor/SpriteInspector.cpp src/editor/PipelinePanel.cpp
-    src/editor/ViewportGizmo.cpp src/editor/ConsolePanel.cpp
-    src/rhi/Swapchain.cpp src/rhi/Engine.cpp src/rhi/Thumbnails.cpp src/rhi/ImGuiLayer.cpp src/rhi/ViewportComposite.cpp src/sandbox/CameraControls.cpp
+    src/editor/ProjectPaths.cpp
+    src/rhi/Swapchain.cpp src/rhi/Engine.cpp src/rhi/Thumbnails.cpp
     src/rhi/FrameRenderer.cpp src/rhi/EngineControl.cpp src/rhi/EngineJobs.cpp src/rhi/EngineGraph.cpp
     src/editor/EditorServices.cpp src/editor/RmlFiles.cpp src/editor/RmlOperations.cpp
     src/editor/RmlBindings.cpp src/editor/RmlWorkspace.cpp src/editor/RmlEditor.cpp src/editor/RmlInspection.cpp
@@ -149,8 +144,8 @@ target_compile_definitions(virtualSandbox PRIVATE VSB_EXPERIMENTS_DIR="${CMAKE_C
     VSB_VIEWPORT_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/rhi"
     VSB_RML_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/rml"
     VSB_RML_MODULE="$<TARGET_FILE_NAME:vsb_rmlui>")
-target_link_libraries(virtualSandbox PRIVATE vsb_png vsb_project vsb_experiment vsb_mcp vsb_imguizmo SDL3::SDL3
-    vsb_imgui vk-bootstrap::vk-bootstrap nlohmann_json::nlohmann_json Threads::Threads)
+target_link_libraries(virtualSandbox PRIVATE vsb_png vsb_project vsb_experiment vsb_mcp SDL3::SDL3
+    vk-bootstrap::vk-bootstrap nlohmann_json::nlohmann_json Threads::Threads)
 if(WIN32)
     target_link_libraries(virtualSandbox PRIVATE ws2_32 dwmapi)
 endif()
