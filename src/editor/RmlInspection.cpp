@@ -21,15 +21,37 @@ void RmlEditor::publishInspection() {
     };
     for (auto id : rml::inspectedIds)
         add(id);
+    for (auto id : rml::tools)
+        add(id);
     for (auto &id : document_->ids())
         add(id.c_str());
     auto &bus = scene_.history();
+    auto vector = [](glm::vec3 v) { return nlohmann::json::array({v.x, v.y, v.z}); };
+    nlohmann::json viewport{{"overlays", visibleGuides()},
+                            {"tool", int(gizmo_.tool)},
+                            {"local", gizmo_.local},
+                            {"hover", hover_},
+                            {"active", interaction_.handle}};
+    if (runtime_.active())
+        viewport["camera"] = vector(runtime_.experiment().camera.state().position);
+    if (auto *doc = runtime_.scene(); doc && doc->scene.contains(scene_.selected)) {
+        const auto t = doc->scene.entity(scene_.selected).transform;
+        viewport["transform"] = {vector(t.position), vector(t.rotation_deg), vector(t.scale)};
+        if (visibleGuides() && gizmo_.radius > 0) {
+            const glm::vec3 origin(gizmo_.world[3]);
+            for (int i = -1; i < 3; ++i) {
+                const auto p = gizmo_.project(i < 0 ? origin : origin + gizmo_.basis[i] * gizmo_.radius) * scale_;
+                viewport["points"].push_back({p.x, p.y});
+            }
+        }
+    }
     auto temp = inspection_;
     temp += ".tmp";
     {
         std::ofstream output(temp, std::ios::binary);
         output << nlohmann::json{{"revision", document_->revision()},
                                  {"target", viewport_.target.name},
+                                 {"viewport", viewport},
                                  {"undo", bus.undoDepth()},
                                  {"redo", bus.redoDepth()},
                                  {"dirty", runtime_.playback().active() ? editDirty_ : bus.dirty_since_save()},

@@ -41,6 +41,12 @@ target_link_libraries(vsb_batch_2d PUBLIC vsb_scene)
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(virtualSandbox_viewport_tests tests/viewport_native_tests.cpp
+        src/editor/Gizmo.cpp src/editor/GizmoDraw.cpp src/sandbox/RenderGraphBarriers.cpp)
+    target_link_libraries(virtualSandbox_viewport_tests PRIVATE vsb_scene)
+    foreach(case picking handles gestures depth)
+        add_test(NAME virtualSandbox_viewport_${case} COMMAND virtualSandbox_viewport_tests ${case})
+    endforeach()
     add_executable(virtualSandbox_ui_cli_tests tests/ui_cli_tests.cpp src/core/CliOptions.cpp
         src/control/LocalSocket.cpp)
     target_include_directories(virtualSandbox_ui_cli_tests PRIVATE src)
@@ -121,11 +127,24 @@ add_executable(virtualSandbox
     src/rhi/FrameRenderer.cpp src/rhi/EngineControl.cpp src/rhi/EngineJobs.cpp src/rhi/EngineGraph.cpp
     src/editor/EditorServices.cpp src/editor/RmlFiles.cpp src/editor/RmlOperations.cpp
     src/editor/RmlBindings.cpp src/editor/RmlWorkspace.cpp src/editor/RmlEditor.cpp src/editor/RmlInspection.cpp
+    src/rhi/RmlOverlay.cpp src/editor/RmlViewport.cpp src/editor/Gizmo.cpp src/editor/GizmoDraw.cpp
     src/rhi/EditorWindow.cpp src/rhi/RmlVulkanRenderInterface.cpp src/rhi/RmlVulkanResources.cpp
     src/control/McpServer.cpp src/control/StdioTransport.cpp src/control/LocalSocket.cpp
     src/control/TcpBridge.cpp src/control/TcpControlServer.cpp)
 target_include_directories(virtualSandbox PRIVATE src)
 add_dependencies(virtualSandbox vsb_rmlui)
+find_program(VSB_GLSLC glslc HINTS "$ENV{VULKAN_SDK}/Bin" REQUIRED)
+set(overlay_dir "${CMAKE_CURRENT_BINARY_DIR}/overlays")
+foreach(shader overlay.vert copy.frag grid.frag mask.vert mask.frag outline.frag handles.vert handles.frag)
+    set(source "${CMAKE_CURRENT_SOURCE_DIR}/src/rhi/${shader}")
+    set(output "${overlay_dir}/${shader}.spv")
+    add_custom_command(OUTPUT "${output}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${overlay_dir}"
+        COMMAND "${VSB_GLSLC}" --target-env=vulkan1.3 --target-spv=spv1.5 "${source}" -o "${output}"
+        DEPENDS "${source}" VERBATIM)
+    target_sources(virtualSandbox PRIVATE "${output}")
+endforeach()
+target_compile_definitions(virtualSandbox PRIVATE VSB_OVERLAY_DIR="${overlay_dir}")
 target_compile_definitions(virtualSandbox PRIVATE VSB_EXPERIMENTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/experiments"
     VSB_VIEWPORT_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/rhi"
     VSB_RML_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/rml"

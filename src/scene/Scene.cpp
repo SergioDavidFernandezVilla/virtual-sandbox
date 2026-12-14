@@ -228,7 +228,7 @@ void Scene::update_world_transforms() {
 
 void Scene::setBounds(const std::string& mesh, SceneBounds bounds) { data_->bounds[mesh] = bounds; }
 
-std::optional<std::string> Scene::pick_entity(glm::vec3 origin, glm::vec3 direction) {
+std::optional<std::string> Scene::pick_entity(glm::vec3 origin, glm::vec3 direction, const PickMeshes* meshes) {
     if (!finite(origin) || !finite(direction) || direction == glm::vec3{0})
         return {};
     update_world_transforms();
@@ -256,7 +256,30 @@ std::optional<std::string> Scene::pick_entity(glm::vec3 origin, glm::vec3 direct
             enter = std::max(enter, std::min(a, b));
             leave = std::min(leave, std::max(a, b));
         }
-        if (enter <= leave && enter < closest) {
+        if (enter > leave || enter >= closest)
+            continue;
+        if (meshes && meshes->contains(mesh->mesh)) {
+            const auto& shape = meshes->at(mesh->mesh);
+            // Two-sided Möller-Trumbore in the same ray parameter as the bounds test.
+            enter = closest;
+            for (size_t i = 2; i < shape.indices.size(); i += 3) {
+                const auto a = shape.positions.at(shape.indices[i-2]);
+                const auto u = shape.positions.at(shape.indices[i-1]) - a;
+                const auto v = shape.positions.at(shape.indices[i]) - a;
+                const auto p = glm::cross(rayDir, v);
+                const auto det = glm::dot(u, p);
+                if (std::abs(det) <= 1e-7f * glm::length(u) * glm::length(p))
+                    continue;
+                const auto s = rayOrigin - a;
+                const float x = glm::dot(s, p) / det;
+                const auto q = glm::cross(s, u);
+                const float y = glm::dot(rayDir, q) / det;
+                const float t = glm::dot(v, q) / det;
+                if (x >= 0 && y >= 0 && x + y <= 1 && t >= 0)
+                    enter = std::min(enter, t);
+            }
+        }
+        if (enter < closest) {
             closest = enter;
             hit = id;
         }

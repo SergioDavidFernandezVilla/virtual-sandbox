@@ -12,7 +12,7 @@ class Experiment {
 public:
     Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExtent2D extent, CameraConfig config,
                TextureCache& cache, const Experiment* previous, bool forceAssets, SceneDocument* scene,
-               ShaderCompiler& compiler, Telemetry* telemetry = nullptr);
+               ShaderCompiler& compiler, Telemetry* telemetry = nullptr, bool picking = false);
 
     void record(std::size_t slot, VkCommandBuffer commands, float delta, bool headless, bool advance = true);
     void preserve(const Experiment& previous);
@@ -20,6 +20,8 @@ public:
                        const Sprite2DComponent& sprite, bool force = false);
     const GpuImage& target(const std::string& name) const;
     const GpuImage& prepareSample(VkCommandBuffer commands, const std::string& name = "final");
+    void retainSceneDepth();
+    const GpuImage* prepareSceneDepth(VkCommandBuffer commands);
     void prepareReadback(VkCommandBuffer commands);
     bool needsFrame() const {
         if (environmentPending_ && !scene_->document().commands.previewing(PreviewSource::inspector) &&
@@ -66,6 +68,7 @@ private:
     std::unique_ptr<NeuralReadback> readback_;
     rg::Graph graph_;
     rg::Planner planner_;
+    std::string sceneDepth_;
     RenderGraphExecutor executor_;
     std::unique_ptr<SceneGpu> scene_;
     std::map<std::string, std::unique_ptr<GpuMesh>> meshes_;

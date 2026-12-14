@@ -1,9 +1,17 @@
 #pragma once
 #include "scene/Components.hpp"
 #include <memory>
+#include <map>
+#include <cstdint>
 #include <string_view>
 
 namespace vsb {
+struct PickMesh {
+    std::vector<glm::vec3> positions;
+    std::vector<std::uint32_t> indices;
+};
+using PickMeshes = std::map<std::string, PickMesh>;
+
 class Scene {
 public:
     Scene();
@@ -25,7 +33,8 @@ public:
     void reparent(const std::string& child, const std::string& parent, bool keepWorld = false);
     void update_world_transforms();
     void setBounds(const std::string& mesh, SceneBounds bounds);
-    std::optional<std::string> pick_entity(glm::vec3 origin, glm::vec3 direction);
+    std::optional<std::string> pick_entity(glm::vec3 origin, glm::vec3 direction,
+                                           const PickMeshes* meshes = nullptr);
     std::size_t revision() const;
 
 private:

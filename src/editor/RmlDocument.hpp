@@ -115,6 +115,7 @@ private:
     Rect image_;
     Size imageSize_;
     Split split_ = Split::none;
+    void viewportEvent(Pointer, Point delta = {}, float wheel = 0);
     int cameraButton_ = -1;
     std::vector<std::string> targets_;
     unsigned revision_ = 0;

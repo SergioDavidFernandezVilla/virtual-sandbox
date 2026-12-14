@@ -30,6 +30,7 @@ class RmlEditor final : private rml::SystemHost {
     bool exiting() const { return exiting_; }
     ViewportState &viewport() { return viewport_; }
     RmlVulkanRenderInterface &renderInterface() { return render_; }
+    const GpuImage& compose(VkCommandBuffer, const GpuImage&);
     void begin(std::size_t slot, VkExtent2D extent, const TcpStatus *status, bool mcp, float delta,
                rml::UiTimings *timings = nullptr);
 
@@ -71,6 +72,21 @@ class RmlEditor final : private rml::SystemHost {
     void operation(const rml::Edit &);
     void files(rml::Panels &);
     SceneEditor scene_;
+    Gizmo gizmo_, drag_;
+    Guides guides_;
+    Interaction interaction_;
+    bool overlays_{};
+    glm::vec2 pointer_{-100,-100};
+    float scale_ = 1;
+    std::string dragId_;
+    std::uint64_t dragGeneration_{};
+    glm::mat4 inverseParent_{1};
+    int hover_ = -1;
+    bool visibleGuides() const;
+    void tool(int) override;
+    void pointer(rml::ViewInput) override;
+    void cancelDrag();
+    void refreshGuides();
     AssetIndex index_;
     std::filesystem::path folder_, asset_, path_;
     std::uint64_t logCursor_{};

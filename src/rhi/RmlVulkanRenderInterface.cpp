@@ -127,6 +127,10 @@ void RmlVulkanRenderInterface::bindViewport(const GpuImage& image, bool final, b
 void RmlVulkanRenderInterface::releaseViewport() {
     viewportCleanup_.flush();
     viewport_.fill(VK_NULL_HANDLE);
+    for (auto& slot : overlays_) {
+        slot.resources.flush();
+        slot.color = {};
+    }
 }
 
 void RmlVulkanRenderInterface::render(VkCommandBuffer commands, VkImageView target, VkExtent2D extent) {

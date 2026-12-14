@@ -15,6 +15,8 @@ union SDL_Event;
 namespace vsb::rml {
 using Handle = std::uintptr_t;
 inline constexpr Handle viewportTexture = std::numeric_limits<Handle>::max();
+inline constexpr std::array tools{"viewport-select","viewport-translate","viewport-rotate","viewport-scale",
+                                  "viewport-space","viewport-overlays","viewport-reset"};
 inline constexpr std::array inspectedIds{"workspace",
                                          "project-hub",
                                          "modal-unsaved-changes",
@@ -148,6 +150,15 @@ struct UiTimings {
     }
 };
 
+enum class Pointer { down, move, up, cancel, wheel };
+struct ViewInput {
+    Pointer event;
+    Point uv, delta;
+    int button;
+    float wheel;
+    bool inside;
+    bool pan = false;
+};
 struct Model {
     std::string_view name, detail, notice, target;
     std::span<const std::string> targets;
@@ -156,6 +167,8 @@ struct Model {
     bool busy = false;
     const Panels *panels = nullptr;
     UiTimings *timings = nullptr;
+    int tool = 0;
+    bool local = true, guides = false;
 };
 
 class RenderHost {
@@ -183,6 +196,12 @@ class SystemHost {
     virtual Handle thumbnail(std::string_view, float &) { return 0; }
     virtual void action(Action action) = 0;
     virtual void select(std::string_view target) = 0;
+    virtual void tool(int) {}
+    virtual void pointer(ViewInput input) {
+        if (input.event == Pointer::move && input.button >= 0)
+            camera(input.delta,input.button != 0,0);
+        if (input.event == Pointer::wheel) camera({},false,input.wheel);
+    }
     virtual void camera(Point delta, bool pan, float wheel) = 0;
 };
 

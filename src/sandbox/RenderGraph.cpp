@@ -17,6 +17,7 @@ bool valid(const Resource& resource, const UseOf& use) {
     switch (use.use) {
     case Use::color_write:
     case Use::sampled_read: return resource.kind != Kind::buffer;
+    case Use::depth_load:
     case Use::depth_write: return resource.kind == Kind::depth;
     default: return resource.kind != Kind::depth;
     }

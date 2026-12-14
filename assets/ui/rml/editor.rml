@@ -32,7 +32,10 @@
     <div id="split-left" class="column splitter vertical"></div>
     <section id="center-panel" class="column">
         <div id="viewport-header"><div id="viewport-toolbar">
-            <h1>Viewport</h1>
+            <button id="viewport-overlays">Overlays</button>
+            <button id="viewport-select">Select</button><button id="viewport-translate">Move</button>
+            <button id="viewport-rotate">Rotate</button><button id="viewport-scale">Scale</button>
+            <button id="viewport-space">Local</button><button id="viewport-reset">Reset</button>
             <label for="view-target">View:</label>
             <div id="view-wrap"><select id="view-target"></select><div id="view-chevron"><span style="left: 0dp; top: 0dp;"></span><span style="left: 1dp; top: 1dp;"></span><span style="left: 2dp; top: 2dp;"></span><span style="left: 3dp; top: 3dp;"></span><span style="left: 4dp; top: 4dp;"></span><span style="left: 5dp; top: 3dp;"></span><span style="left: 6dp; top: 2dp;"></span><span style="left: 7dp; top: 1dp;"></span><span style="left: 8dp; top: 0dp;"></span></div></div></div>
         </div>

@@ -79,7 +79,8 @@ void SandboxRuntime::activate(const Manifest& manifest, SceneDocument* scene, bo
     const TelemetrySpan build(report_.telemetry, "candidate_build", manifest.name);
     auto next = std::make_unique<Experiment>(gpu_, manifest,
         viewportExtent_.value_or(experimentExtent(manifest, options_)), config,
-        textures_, preserve ? current_.get() : nullptr, forceAssets, scene, compiler, report_.telemetry);
+        textures_, preserve ? current_.get() : nullptr, forceAssets, scene, compiler, report_.telemetry,
+        !options_.headless && options_.ui == UiBackend::rmlui);
     std::vector<PassTiming> timings;
     std::vector<std::filesystem::path> shaders;
     for (const auto index : manifest.graph.order)

@@ -32,8 +32,8 @@ void expandBounds(SceneBounds& bounds, const SceneBounds& local, const glm::mat4
     }
 }
 }
-SceneGpu::SceneGpu(const VulkanContext& gpu, const Manifest& pipeline, SceneDocument& scene)
-    : gpu_(gpu), document_(scene), aliases_(pipeline.meshes) {
+SceneGpu::SceneGpu(const VulkanContext& gpu, const Manifest& pipeline, SceneDocument& scene, bool picking)
+    : gpu_(gpu), document_(scene), picking_(picking), aliases_(pipeline.meshes) {
     if (pipeline.pbrEnvironment) {
         shadowResolution_ = 2048;
         materialLayout_ = createGltfMaterialLayout(gpu, materialCleanup_);
@@ -83,6 +83,13 @@ void SceneGpu::prepareMesh(const std::string& name) {
     auto mesh = std::make_unique<GpuMesh>(gpu_, geometry);
     if (materialLayout_)
         materials_.emplace(name, std::make_unique<MaterialBindings>(gpu_, materialLayout_, geometry, materialWhite_));
+    if (picking_) {
+        auto& shape = pickMeshes_[name];
+        shape.indices = geometry.indices;
+        shape.positions.reserve(geometry.vertices.size());
+        for (const auto& vertex : geometry.vertices)
+            shape.positions.push_back(vertex.position);
+    }
     meshes_.emplace(name, std::move(mesh));
     bounds_.emplace(name, bounds);
     document_.scene.setBounds(name, bounds);
