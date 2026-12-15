@@ -11,19 +11,20 @@ struct FrameBenchmark {
     using Clock = std::chrono::steady_clock;
     struct Sample {
         rml::UiTimings ui;
-        double forward{}, shadow{};
+        double forward{}, shadow{}, overlay{};
+        bool selected{};
         double cpu{}, draw{}, gpu{}, graph{}, slot{}, acquire{}, submit{}, present{}, wait{}, record{};
         VkExtent2D window{}, image{};
         int mode = -1;
         bool play{}, executed{};
         std::uint64_t step{}, vram{}, rss{};
     };
-    GpuProfiler span;
+    GpuProfiler span, overlay;
     Sample current;
     std::vector<Sample> samples;
     Clock::time_point previous = Clock::now();
 
-    explicit FrameBenchmark(const VulkanContext& gpu) : span(gpu, {"submission"}) {
+    explicit FrameBenchmark(const VulkanContext& gpu) : span(gpu, {"submission"}), overlay(gpu, {"overlay"}) {
         samples.reserve(8192);
     }
 
@@ -46,7 +47,7 @@ struct FrameBenchmark {
         std::ofstream out(pathFromText(path));
         out.exceptions(std::ios::failbit | std::ios::badbit);
         out << "cpu,draw,gpu,graph,slot,acquire,submit,present,wait,record,panels,refresh,layout,update,"
-               "second,geometry,updates,reasons,width,height,w,h,mode,play,executed,step,vram,rss,neural_forward,neural_shadow\n";
+               "second,geometry,updates,reasons,width,height,w,h,mode,play,executed,step,vram,rss,neural_forward,neural_shadow,overlay,selected\n";
         for (const auto& s : samples) {
             const auto& ui = s.ui;
             out << s.cpu << ',' << s.draw << ',' << s.gpu << ',' << s.graph << ',' << s.slot << ','
@@ -54,7 +55,7 @@ struct FrameBenchmark {
                 << ui.panels << ',' << ui.refresh << ',' << ui.layout << ',' << ui.update << ',' << ui.second
                 << ',' << ui.geometry << ',' << ui.updates << ',' << ui.fitReasons << ',' << s.window.width
                 << ',' << s.window.height << ',' << s.image.width << ',' << s.image.height << ',' << s.mode
-                << ',' << s.play << ',' << s.executed << ',' << s.step << ',' << s.vram << ',' << s.rss << ',' << s.forward << ',' << s.shadow << '\n';
+                << ',' << s.play << ',' << s.executed << ',' << s.step << ',' << s.vram << ',' << s.rss << ',' << s.forward << ',' << s.shadow << ',' << s.overlay << ',' << s.selected << '\n';
         }
         out.close();
     }

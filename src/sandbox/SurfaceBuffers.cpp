@@ -16,6 +16,11 @@ void SceneGpu::prepareNeural(const std::string& name) {
 
 void SceneGpu::prepareSurfaces(const CameraUBO& camera, size_t slot, const glm::mat4& light, glm::vec4 sun,
                                unsigned lights) {
+    unsigned stride = 4040;
+    if (gpu_.surfaceHalf) {
+        const auto alignment = unsigned(gpu_.adapterProperties.limits.minUniformBufferOffsetAlignment);
+        stride = (uniformBytes + alignment - 1) & ~(alignment - 1);
+    }
     auto& retired = retired_[slot];
     for (auto& b : retired)
         release(b);
@@ -37,7 +42,7 @@ void SceneGpu::prepareSurfaces(const CameraUBO& camera, size_t slot, const glm::
             continue;
         auto* model = &surface(n->model);
         auto it = std::ranges::find(models, model);
-        const auto offset = static_cast<unsigned>(it - models.begin()) * 1010u;
+        const auto offset = static_cast<unsigned>(it - models.begin()) * (stride / 4);
         if (it == models.end())
             models.push_back(model);
         const auto& w = scene.world(id);
@@ -49,7 +54,7 @@ void SceneGpu::prepareSurfaces(const CameraUBO& camera, size_t slot, const glm::
             inside |= clip.z >= clip.w;
         }
         bool mirrored = glm::determinant(glm::mat3(w.world_matrix)) < 0;
-        surfaces.push_back({id, n->shadows && glm::length(glm::vec3(sun)) > 0, inside, mirrored});
+        surfaces.push_back({id, n->shadows && glm::length(glm::vec3(sun)) > 0, inside, mirrored, offset * 4});
         const auto& m = n->material;
         records.push_back({w.world_matrix,
                            w.inv_world_matrix,
@@ -66,7 +71,8 @@ void SceneGpu::prepareSurfaces(const CameraUBO& camera, size_t slot, const glm::
     auto resize = [&](Buffer& b, size_t size) {
         if (b.bytes == size)
             return;
-        auto next = size ? allocate(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, size) : Buffer{};
+        auto next = size ? allocate(&b == &weights_ && gpu_.surfaceHalf ? VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT :
+                                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, size) : Buffer{};
         if (b.handle)
             retired.push_back(b);
         b = next;
@@ -76,8 +82,11 @@ void SceneGpu::prepareSurfaces(const CameraUBO& camera, size_t slot, const glm::
         upload(instances_, records.data(), instances_.bytes);
     if (models != uploaded_) {
         std::vector<unsigned> packed;
-        for (auto* model : models)
+        for (auto* model : models) {
+            const auto next = packed.size() + stride / 4;
             packed.insert(packed.end(), model->packed.begin(), model->packed.end());
+            packed.resize(next);
+        }
         resize(weights_, packed.size() * sizeof(unsigned));
         if (!packed.empty())
             upload(weights_, packed.data(), weights_.bytes);
@@ -88,6 +97,6 @@ void SceneGpu::prepareSurfaces(const CameraUBO& camera, size_t slot, const glm::
 }
 
 std::array<VkDescriptorBufferInfo, 2> SceneGpu::surfaceBuffers() const {
-    return {{{instances_.handle, 0, instances_.bytes}, {weights_.handle, 0, weights_.bytes}}};
+    return {{{instances_.handle, 0, instances_.bytes}, {weights_.handle, 0, gpu_.surfaceHalf ? uniformBytes : weights_.bytes}}};
 }
 } // namespace vsb

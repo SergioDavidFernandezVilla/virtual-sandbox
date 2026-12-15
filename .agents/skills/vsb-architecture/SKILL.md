@@ -15,8 +15,8 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
 - `src/scene/` isolates EnTT, hierarchy, `.vsb.toml` serialization, picking, and `CommandBus` from RmlUi and Vulkan. Use `scene_command` for entity operations.
 - The original neural profile uses a 2D SiLU MLP, centered spatial differences and fixed-order Adam reductions. NeuralModel validates VSBN v1/v2 and expands disk weights to FP32. ModelExport saves v2 on request. NeuralReadback copies a 64-byte snapshot per slot for the profiler, telemetry and MCP. See SANDBOX_SPEC.md for both layouts.
 - neural_sdf_3d_train uses NeuralSamples for fixed CSG or closed glTF data, a 27-32-32-1 SiLU network and tetrahedral differences. Experiment repeats six compute passes per Adam step with stable descriptors, then evaluates and reads back once per frame. ModelExport supports FP32 and FP16.
-- NeuralSurface decodes VSBN v2 for CPU picking and packed FP16 storage. SurfaceBuffers shares models by canonical path. SurfacePass draws Slang proxies in Forward HDR, directional shadows and the private selection mask. Run tests/neural_pbr_smoke.py and tests/editor_neural_3d.py with the executable path.
-- CTest registers 52 tests in each configuration. Run `python scripts/sync_arch_skill.py` after updating tracked paths in the Git index. Check the generated map with `python -B scripts/sync_arch_skill.py --check`.
+- NeuralSurface decodes VSBN v2 for CPU picking and packed FP16 storage. SurfaceBuffers shares models by canonical path. SurfacePass selects a dynamic FP16 UBO or FP32 SSBO fallback. Forward and shadows share double-angle encoding and guarded tracing. Selected neural surfaces emit the private R8 mask during Forward. Run tests/neural_pbr_smoke.py and tests/editor_neural_3d.py with the executable path.
+- CTest registers 55 tests in each configuration. Run `python scripts/sync_arch_skill.py` after updating tracked paths in the Git index. Check the generated map with `python -B scripts/sync_arch_skill.py --check`.
 
 <!-- AUTO-ARCH:START -->
 
@@ -54,8 +54,8 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
         core/ — 22 cpp/hpp — CLI, reverse-Z camera, reports, and shared utilities.
         editor/ — 46 cpp/hpp — RmlUi Project Hub and Workspace, viewport gestures, and project operations.
         rhi/ — 31 cpp/hpp, 10 shaders — Vulkan resources, frame synchronization, UI presentation and readback.
-        sandbox/ — 62 cpp/hpp, 13 shaders — Manifests, passes, reflection, simulation, and asset loading.
+        sandbox/ — 62 cpp/hpp, 12 shaders — Manifests, passes, reflection, simulation, and asset loading.
         scene/ — 15 cpp/hpp — ECS, hierarchy, TOML serialization, picking, and command history.
-      tests/ — 32 cpp/hpp, 24 other — Editor, scene, and MCP transport tests.
+      tests/ — 33 cpp/hpp, 1 shaders, 25 other — Editor, scene, and MCP transport tests.
 
 <!-- AUTO-ARCH:END -->

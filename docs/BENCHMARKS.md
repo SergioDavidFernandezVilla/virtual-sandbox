@@ -2,6 +2,44 @@
 
 **All Release measurements on this page ran with `VK_LAYER_KHRONOS_validation` enabled and synchronization validation active.** The [Vulkan constructor](../src/rhi/VulkanContext.cpp) enables both in Release and Debug. A Release diagnostic run with `VK_LOADER_DEBUG=layer` exited with code `0`, and the loader printed `Insert instance layer "VK_LAYER_KHRONOS_validation"`. Timed runs disabled the loader's additional diagnostic logging.
 
+## Phase 6D
+
+Run `python -B scripts/neural_pbr_benchmark.py build/release/virtualSandbox.exe` on the Radeon 780M with a visible 96 DPI desktop. Each scenario records 30 warmup frames followed by 90 samples. Play starts after 60 additional setup frames. Edit selection starts at frame 5. The driver checks the playback and neural selection flags, full execution, nonzero shadow and Forward intervals, and one DOM update per window frame. The window is 1280×720 with an 816×454 viewport. Headless uses 1280×720. The 768² map, full 3×3 PCF, model and camera are unchanged. The showcase changes only step_relaxation from 0.75 to 1.3. The shader caps shadow steps at 36 instead of 40 and bounds convergence at 1–1.25 times the 0.003 local threshold.
+
+The published 6C figure of **10.45 FPS and 91.217 ms** was Edit without selection. The old script explicitly checked that Play was off. The separately observed selected Edit figure was about **8 FPS and 134.95 ms**. Their difference of 43.73 ms estimated selection overhead. The original table did not isolate composition or benchmark Play.
+
+### Full redraw on Radeon 780M
+
+The A/B run used an isolated Release build of 74c70d9 with the same CSV timers and benchmark selection control, followed by 6D. Each build loaded its own Slang sources and scene. GPU columns show p50 / p95 in milliseconds. FPS is the reciprocal of mean host frame time including presentation. Overlay spans viewport composition and binding. Rest subtracts the three measured intervals per frame before percentile calculation. Timings exclude startup and shader compilation.
+
+| Scenario | Phase | FPS | GPU | Neural shadow | Neural Forward | Overlay | Rest | VRAM MiB | Double DOM updates |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Headless | 6C | 5.81 | 170.395 / 174.462 | 24.753 / 25.272 | 144.976 / 148.916 | 0 / 0 | 0.627 / 0.677 | 36 | 0 |
+| Headless | 6D | 120.35 | 7.125 / 7.305 | 0.959 / 1.042 | 5.611 / 5.755 | 0 / 0 | 0.523 / 0.635 | 36 | 0 |
+| Play | 6C | 10.53 | 91.001 / 91.885 | 24.956 / 25.533 | 64.816 / 65.504 | 0 / 0 | 1.167 / 1.523 | 100 | 0 |
+| Play | 6D | 75.29 | 8.560 / 10.380 | 2.435 / 2.872 | 5.662 / 6.848 | 0 / 0 | 0.527 / 0.907 | 100 | 0 |
+| Edit | 6C | 10.52 | 90.937 / 92.382 | 24.989 / 25.482 | 64.774 / 65.810 | 0.473 / 0.800 | 0.689 / 0.803 | 100 | 0 |
+| Edit | 6D | 81.94 | 7.653 / 10.118 | 2.046 / 2.740 | 4.980 / 6.457 | 0.066 / 0.274 | 0.519 / 0.832 | 100 | 0 |
+| Edit selected | 6C | 6.61 | 146.422 / 147.881 | 24.882 / 25.431 | 64.889 / 65.599 | 56.126 / 56.791 | 0.678 / 0.738 | 100 | 0 |
+| Edit selected | 6D | 65.84 | 10.107 / 10.849 | 2.599 / 2.994 | 6.523 / 7.187 | 0.098 / 0.123 | 0.925 / 0.981 | 100 | 0 |
+
+Selected composition fell from 56.126 to 0.098 ms. The 6D mask write is included in Forward. The selected and unselected runs also differ in shadow time, so their total difference cannot be attributed solely to selection. All four runs met their frame targets. The editor reported 100 MiB after each of three Hub → Workspace → Reload UI cycles. Validation used the application SyncVal feature with VK_LAYER_ENABLES unset.
+
+### Fidelity and numeric checks
+
+Render frame 4 of the same showcase with each revision using `--headless --frames 4 --width 1280 --height 720 --out <image.png>`. Run `python -B scripts/neural_pbr_benchmark.py --compare <6c.png> <6d.png>` on the two outputs. Against the pre-change FP32 render, RGB PSNR was **53.387 dB** and absolute mean errors were **0.0547 / 0.0657 / 0.0853** in 8-bit channel units. The two revisions produce slightly different pixels. At 320×180, comparing the isolated ring with the empty scene in the bloom-free test gave 5,839 covered pixels in 6C and 5,855 in 6D, with 16 changed pixels and intersection over union of 0.99727.
+
+| Pixel test | 6C | 6D |
+|---|---:|---:|
+| Mesh wins | 1,850 | 1,854 |
+| Torus wins | 137 | 139 |
+| Receiver darkened | 192 | 191 |
+| Torus receives glTF shadow | 676 | 675 |
+
+The GPU test compares 4,096 fixed inputs with the CPU model. The largest Fourier discrepancy was 8.10623e-6 before rounding and 0.000488281 after half rounding. Native half distance error reached 0.00252706 with mean 0.000331207. Forced FP32 reached 4.17233e-7 with mean 5.38099e-8. All samples were finite. A separate dense CPU scan found 56 first hits across 81 rays with no missed crossings in that corpus. Learned fields do not guarantee a global distance bound.
+
+Run `python -B tests/surface_spirv.py build/release` or substitute build/debug. The native modules use 16-bit uniform access, half dot products and vector half exponential and division. The 488 half dots in the shadow module and 976 in Forward are static SPIR-V counts. Driver scalar cache use and register allocation require hardware profiling.
+
 ## Phase 6C
 
 The [hybrid scene](../experiments/neural_pbr_showcase/scene.vsb.toml) uses a 768×768 D32 shadow map for the 780M. The original PBR fixture retains its 2048² map. Both use 3×3 PCF. Forward and the visible selection mask allow 64 steps. Shadows allow 40, with the same 0.003 local hit threshold and 0.75 relaxation. The shadow comparison uses a 0.001 depth bias and a 0.025 world normal offset.

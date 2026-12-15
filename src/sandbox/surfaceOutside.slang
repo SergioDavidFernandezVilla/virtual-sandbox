@@ -55,7 +55,17 @@ float shadowVisibility(float3 normal,float3 worldPosition) {
 #else
 #define DEPTH SV_DepthLessEqual
 #endif
-float4 fragmentMain(Proxy input,out float depth : DEPTH) : SV_Target {
+struct Fragment {
+    [[vk::location(0)]] float4 color : SV_Target0;
+#ifdef SELECTION
+    [[vk::location(1)]] float coverage : SV_Target1;
+#endif
+};
+Fragment fragmentMain(Proxy input,out float depth : DEPTH) {
+    Fragment result;
+#ifdef SELECTION
+    result.coverage=float(drawIndex.selected);
+#endif
     Surface s=instances[drawIndex.instance];
     float3 pos=traceSurface(s,input.local);
     float3 worldPosition=mul(s.model,float4(pos,1)).xyz;
@@ -98,5 +108,6 @@ float4 fragmentMain(Proxy input,out float depth : DEPTH) : SV_Target {
     float lastMip=float(levels-1);
     float3 spec = environment_specular.SampleLevel( reflect(-v, n), roughness * lastMip).rgb;
     float2 brdf = environment_brdf.SampleLevel(float2(nv, roughness),0).rg;
-    return float4(lighting+(diffuse+spec*(f0*brdf.x+brdf.y))*pbr.sun.w*s.factors.z+s.emission.xyz,1);
+    result.color=float4(lighting+(diffuse+spec*(f0*brdf.x+brdf.y))*pbr.sun.w*s.factors.z+s.emission.xyz,1);
+    return result;
 }

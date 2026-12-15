@@ -22,6 +22,7 @@ class ShaderCompiler {
 public:
     ShaderCompiler(const CompiledShaders* previous = nullptr, const ShaderPaths& changed = {}, Telemetry* telemetry = nullptr);
     ~ShaderCompiler();
+    bool surfaceHalf = false, surfaceMask = false;
     ShaderCompiler(const ShaderCompiler&) = delete;
     ShaderCompiler& operator=(const ShaderCompiler&) = delete;
     const ShaderBinary& compile(const std::filesystem::path& shader, ShaderStage stage = ShaderStage::compute);

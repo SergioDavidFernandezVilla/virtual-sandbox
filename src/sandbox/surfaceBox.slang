@@ -4,7 +4,7 @@ struct Surface {
     uint4 meta;
 };
 [[vk::binding(0,1)]] StructuredBuffer<Surface> instances;
-struct DrawIndex { uint instance; };
+struct DrawIndex { uint instance, selected, height; };
 [[vk::push_constant]] ConstantBuffer<DrawIndex> drawIndex;
 struct Proxy {
     float4 position : SV_Position;

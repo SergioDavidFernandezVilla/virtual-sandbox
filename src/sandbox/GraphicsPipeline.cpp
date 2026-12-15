@@ -123,7 +123,7 @@ VkPipeline graphicsPipeline(const VulkanContext& gpu, VkPipelineLayout layout, c
 }
 
 void beginGraphics(VkCommandBuffer commands, std::span<ImageResource* const> colors, GpuImage* depth,
-                   const GraphicsSpec& spec, VkExtent2D extent, bool resume) {
+                   const GraphicsSpec& spec, VkExtent2D extent, bool resume, GpuImage* mask) {
     std::vector<VkRenderingAttachmentInfo> targets;
     targets.reserve(colors.size());
     for (auto* resource : colors) {
@@ -141,6 +141,15 @@ void beginGraphics(VkCommandBuffer commands, std::span<ImageResource* const> col
         targets.push_back(target);
     }
 
+    if (mask) {
+        VkRenderingAttachmentInfo target{};
+        target.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+        target.imageView = mask->view;
+        target.imageLayout = mask->layout;
+        target.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        target.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        targets.push_back(target);
+    }
     VkRenderingAttachmentInfo z{};
     z.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     if (depth) {

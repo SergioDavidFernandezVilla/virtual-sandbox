@@ -157,6 +157,9 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
             rml->viewport().jobBusy = handler.hasJobs();
             if (profile && report_.frames == 60 && SDL_getenv("VSB_BENCH_PLAY"))
                 rml->requestPlay();
+            if (profile && report_.frames == 5)
+                if (const auto* id = SDL_getenv("VSB_BENCH_SELECTION"))
+                    rml->benchmarkSelection(id);
             rml->update();
             if (rml->exiting())
                 break;

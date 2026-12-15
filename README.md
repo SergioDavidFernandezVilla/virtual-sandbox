@@ -124,7 +124,9 @@ The application stores local configuration in TOML. The experiments include thei
 
 Open [Neural PBR Showcase](experiments/neural_pbr_showcase/scene.vsb.toml) with `--run`. Select the copper torus to see the inner and outer contours. Use Inspector to change the tracing budget, cast shadows or adjust the PBR factors. Choose a relative VSBN v2 model through Assets or the component model selector. The 3D model ships with the scene. Running it requires Slang and GLSL compilers, with no training step.
 
-See the [component contract](SANDBOX_SPEC.md#neural-pbr-surfaces) and [performance measurements](docs/BENCHMARKS.md#phase-6c). Run `python -B tests/neural_pbr_smoke.py $exe` for isolated pixel tests. The editor test below includes both training and surfaces. Add `--surface-only` to run only the hybrid scene.
+The showcase uses native half arithmetic and uniform weights when supported. Set `VSB_SURFACE_FP32=1` to exercise the fallback. Run `python -B tests/surface_spirv.py build/release` to validate both shader paths and `python -B scripts/neural_pbr_benchmark.py build/release/virtualSandbox.exe` for the four full-redraw scenarios.
+
+See the [component contract](SANDBOX_SPEC.md#neural-pbr-surfaces) and [performance measurements](docs/BENCHMARKS.md#phase-6d). Run `python -B tests/neural_pbr_smoke.py $exe` for isolated pixel tests. The editor test below includes both training and surfaces. Add `--surface-only` to run only the hybrid scene.
 
 ### Neural SDF 3D
 
@@ -150,7 +152,7 @@ python -B scripts/sync_arch_skill.py --check
 git diff --check
 ```
 
-CTest registers 52 tests per configuration, including CPU checks, real RML and RCSS document tests, MCP jobs and Vulkan render smoke tests. Run the five MCP scripts above for each executable. They require Python 3, PowerShell 7, Vulkan and loopback access.
+CTest registers 55 tests per configuration, including CPU checks, real RML and RCSS document tests, MCP jobs and Vulkan render smoke tests. Run the five MCP scripts above for each executable. They require Python 3, PowerShell 7, Vulkan and loopback access.
 
 For full GPU and interactive coverage use a visible Windows desktop at 100% scaling. Run these commands for each build with the matching `$exe` and a separate output directory.
 

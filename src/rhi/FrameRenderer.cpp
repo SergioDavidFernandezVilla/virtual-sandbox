@@ -1,4 +1,5 @@
 #include "rhi/FrameRenderer.hpp"
+#include "sandbox/SceneGpu.hpp"
 #include "rhi/FrameBenchmark.hpp"
 #include "control/TcpBridge.hpp"
 #include "core/Report.hpp"
@@ -76,7 +77,14 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
     }
     auto& playback = sandbox.playback();
     const bool advance = !evaluateOnly && (!viewport || playback.advance());
-    const bool renderExperiment = experiment && !cached && (advance || experiment->needsFrame());
+    auto* scene = experiment ? experiment->sceneGpu() : nullptr;
+    if (scene) {
+        scene->selectedSurface = viewport && !readback ? present->rml->selectedSurface() : std::string{};
+        scene->selectionMask = scene->selectedSurface.empty() ? nullptr :
+            &present->rml->renderInterface().prepareOverlay(experiment->target("final"));
+    }
+    const bool renderExperiment = experiment && ((scene && scene->selectionMask) ||
+                                                (!cached && (advance || experiment->needsFrame())));
     if (renderExperiment) {
         experiment->record(slot, commands, viewport && playback.stepping() ? 1.0f / 60.0f : delta,
                            fixed || report_.headless, advance);
@@ -98,8 +106,14 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
             const bool final = image.image == experiment->draw.image;
             const bool depth = image.aspect == VK_IMAGE_ASPECT_DEPTH_BIT && !viewport->target.name.starts_with('@');
             const bool field = experiment->neural() && viewport->target.name == "field";
+            if (sample) {
+                benchmark->overlay.begin(slot, commands);
+                benchmark->overlay.beginPass(slot, commands, 0);
+                sample->selected = scene && scene->selectionMask;
+            }
             present->rml->renderInterface().bindViewport(present->rml->compose(commands, image), final,
                                                          experiment->premultipliedOutput(), field, depth);
+            if (sample) benchmark->overlay.endPass(slot, commands);
         }
         const auto destination = present->chain.images[index];
         transition(commands, destination, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -137,6 +151,8 @@ bool FrameRenderer::draw(SandboxRuntime& sandbox, DrawImage* clearImage, float d
         frame.wait();
     if (sample) {
         sample->wait = rml::UiTimings::elapsed(mark);
+        if (viewport && viewport->renderedImage)
+            sample->overlay = benchmark->overlay.singlePassMs(slot);
         sample->gpu = benchmark->span.singlePassMs(slot);
     }
     if (renderExperiment) {

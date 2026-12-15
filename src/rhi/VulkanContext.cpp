@@ -86,7 +86,16 @@ VulkanContext::VulkanContext(SDL_Window* window, Report& report) {
     if (window || report.telemetry || SDL_getenv("VSB_FRAME_CSV"))
         memoryBudgetSupported_ = selected.enable_extension_if_present(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     physical = selected.physical_device;
+    vkGetPhysicalDeviceProperties(physical, &adapterProperties);
     cooperativeMatrix = selected.is_extension_present("VK_KHR_cooperative_matrix");
+    VkPhysicalDeviceVulkan11Features access{};
+    access.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
+    access.storageBuffer16BitAccess = access.uniformAndStorageBuffer16BitAccess = VK_TRUE;
+    features12.shaderFloat16 = VK_TRUE;
+    // vk-bootstrap queries support before merging each feature node.
+    surfaceHalf = !SDL_getenv("VSB_SURFACE_FP32") &&
+                  selected.enable_extension_features_if_present(access) &&
+                  selected.enable_extension_features_if_present(features12);
     report.gpu = selected.name;
     const auto builtDevice = require(vkb::DeviceBuilder(selected).build(), "Create Vulkan device");
     device = builtDevice.device;

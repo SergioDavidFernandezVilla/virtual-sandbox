@@ -209,6 +209,12 @@ if(BUILD_TESTING)
     foreach(check format reference assets metrics v2)
         add_test(NAME virtualSandbox_neural_${check} COMMAND virtualSandbox_neural_tests ${check})
     endforeach()
+    add_executable(virtualSandbox_surface_precision tests/surface_precision.cpp)
+    target_link_libraries(virtualSandbox_surface_precision PRIVATE vsb_experiment)
+    foreach(check fourier inference tracing)
+        add_test(NAME virtualSandbox_surface_${check} COMMAND virtualSandbox_surface_precision
+            ${check} "${CMAKE_CURRENT_SOURCE_DIR}")
+    endforeach()
     add_executable(virtualSandbox_3d_reference tests/neural_3d_reference.cpp)
     target_link_libraries(virtualSandbox_3d_reference PRIVATE vsb_experiment)
     add_test(NAME virtualSandbox_3d_samples COMMAND virtualSandbox_3d_reference samples
