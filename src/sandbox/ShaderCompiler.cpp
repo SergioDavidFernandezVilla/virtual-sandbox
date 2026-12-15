@@ -184,6 +184,8 @@ const ShaderBinary& ShaderCompiler::compile(const std::filesystem::path& source,
     else
         arguments.insert(arguments.end(), {"--target-env=vulkan1.3", "--target-spv=spv1.5",
             std::string("-fshader-stage=") + stageName, "-MD", "-MF", displayPath(depfile), "-MT", "vsb"});
+    if (surfaceHalf) arguments.push_back("-DNATIVE_HALF");
+    if (surfaceMask) arguments.push_back("-DSELECTION");
     arguments.insert(arguments.end(), {"-o", displayPath(output)});
     ShaderBinary binary;
     const auto error = runCompiler(shader, arguments, binary.warnings);

@@ -3,6 +3,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+import time
 
 from neural_3d_smoke import ROOT, setup, train
 from rml_driver import run, wait
@@ -76,7 +77,17 @@ def surface(win, client, assets, out, neural):
     assert win.dom()["selected"] != "torus"
     press((x+304,y+181))
     assert win.dom()["selected"] == "torus", win.dom()["selected"]
+    # Let the status bar's moving average settle after pipeline compilation.
+    time.sleep(3)
+    win.shot(out / "selected-window.png")
     overlay = win.crop(out / "edit.png")
+    # The two-pixel outline has a fixed UNORM color distinct from the grid.
+    outline = bytes((255, 184, 71))
+    edge = {(col, row) for row in range(h) for col in range(w)
+            if overlay[row][4*col:4*col+3] == outline}
+    assert len(edge) > 1500
+    assert any(345 < col < 410 and 152 < row < 230 for col, row in edge)
+    assert any(250 < col < 278 and 150 < row < 215 for col, row in edge)
     expected = render(exe, out, "reference", scene_file, (w,h))
     # Visible copper left of the hole, clear of the outline and handles.
     assert all(overlay[i][296*4:320*4] == expected[i][296*4:320*4] for i in range(170,205))
@@ -90,6 +101,8 @@ def surface(win, client, assets, out, neural):
     win.click("tab-profiler")
     win.click("btn-play")
     wait(view, lambda v: not v["overlays"])
+    time.sleep(3)
+    win.shot(out / "play-window.png")
     assert win.crop(out / "play.png") == expected
     win.click("btn-stop")
     wait(view, lambda v: v["overlays"])
@@ -159,6 +172,17 @@ def surface(win, client, assets, out, neural):
         win.ready()
         assert entity()["cast_shadows"]
         samples.append(win.dom()["vram"])
+    win.click("entity-torus")
+    wait(win.dom, lambda state: state["selected"] == "torus")
+    win.drag("split-left", 40)
+    wait(view, lambda v: v["extent"][0] < w)
+    win.resize(1000, 640)
+    wait(lambda: win.node("status-bar")["rect"], lambda r: r[2] == 1000)
+    win.ready()
+    win.resize(1280, 720)
+    wait(lambda: win.node("status-bar")["rect"], lambda r: r[2] == 1280)
+    win.ready()
+    assert win.dom()["selected"] == "torus"
     print("Neural VRAM bytes", samples, flush=True)
     assert min(samples) > 0 and max(samples)-min(samples) < 16*1024*1024
     assert not client.call("get_gpu_timings")["validation_errors"]

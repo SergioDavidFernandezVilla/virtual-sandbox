@@ -100,10 +100,7 @@ auto RmlVulkanRenderInterface::overlayPipelines(bool depth) -> OverlayPipelines&
     return p;
 }
 
-const GpuImage& RmlVulkanRenderInterface::compose(VkCommandBuffer cmd, const GpuImage& source, Experiment& experiment,
-                                                  const Guides& guides) {
-    const auto* depth = guides.flat ? nullptr : experiment.prepareSceneDepth(cmd);
-    const auto& p = overlayPipelines(depth != nullptr);
+GpuImage& RmlVulkanRenderInterface::prepareOverlay(const GpuImage& source) {
     auto& slot = overlays_[slot_]; // begin(slot) has retired this fence.
     if (!slot.color.image || slot.color.extent.width != source.extent.width ||
         slot.color.extent.height != source.extent.height) {
@@ -129,6 +126,15 @@ const GpuImage& RmlVulkanRenderInterface::compose(VkCommandBuffer cmd, const Gpu
         slot.mapped = memory.pMappedData;
         slot.resources.push([this, &slot] { vmaDestroyBuffer(gpu_.allocator, slot.buffer, slot.memory); });
     }
+    return slot.mask;
+}
+
+const GpuImage& RmlVulkanRenderInterface::compose(VkCommandBuffer cmd, const GpuImage& source, Experiment& experiment,
+                                                  const Guides& guides) {
+    const auto* depth = guides.flat ? nullptr : experiment.prepareSceneDepth(cmd);
+    const auto& p = overlayPipelines(depth != nullptr);
+    prepareOverlay(source);
+    auto& slot = overlays_[slot_];
     const auto bind = [&](VkPipeline pipeline, VkDescriptorSet set = VK_NULL_HANDLE) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         if (set)
@@ -137,15 +143,16 @@ const GpuImage& RmlVulkanRenderInterface::compose(VkCommandBuffer cmd, const Gpu
     const auto push = [&](Matrices matrices) {
         vkCmdPushConstants(cmd, overlayLayout_, stages, 0, sizeof(matrices), matrices.data());
     };
-    if (!guides.mesh.empty() || !guides.neural.empty()) {
+    const bool neural = !guides.neural.empty() && experiment.sceneGpu()->selectionMask == &slot.mask &&
+                        slot.mask.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    if (neural) {
+        transition(cmd, slot.mask.image, slot.mask.layout, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        slot.mask.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    } else if (!guides.mesh.empty()) {
         beginLayer(cmd, slot.mask, depth);
-        if (!guides.neural.empty()) {
-            for (auto& pass : experiment.passes) pass->recordSurface(cmd, guides.neural);
-        } else {
-            bind(p.mask);
-            push({guides.vp, guides.world});
-            experiment.sceneGpu()->mesh(guides.mesh).draw(cmd);
-        }
+        bind(p.mask);
+        push({guides.vp, guides.world});
+        experiment.sceneGpu()->mesh(guides.mesh).draw(cmd);
         endLayer(cmd, slot.mask);
     }
     beginLayer(cmd, slot.color, depth);
@@ -156,7 +163,7 @@ const GpuImage& RmlVulkanRenderInterface::compose(VkCommandBuffer cmd, const Gpu
         push({glm::inverse(guides.vp), guides.vp});
         vkCmdDraw(cmd, 3, 1, 0, 0);
     }
-    if (!guides.mesh.empty() || !guides.neural.empty()) {
+    if (!guides.mesh.empty() || neural) {
         bind(p.outline, slot.silhouette);
         vkCmdDraw(cmd, 3, 1, 0, 0);
     }

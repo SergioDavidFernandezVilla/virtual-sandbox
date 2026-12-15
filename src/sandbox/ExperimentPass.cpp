@@ -182,6 +182,7 @@ void ExperimentPass::record(VkCommandBuffer commands, const Camera& camera, cons
             }
             if (!scene_->surfaces.empty()) {
                 // Some drivers defer timestamps inside dynamic rendering until EndRendering.
+                auto* mask = colors_.empty() ? nullptr : scene_->selectionMask;
                 const auto split = [&](bool start) {
                     vkCmdEndRendering(commands);
                     VkMemoryBarrier2 barrier{};
@@ -196,12 +197,16 @@ void ExperimentPass::record(VkCommandBuffer commands, const Camera& camera, cons
                     dep.memoryBarrierCount = 1;
                     dep.pMemoryBarriers = &barrier;
                     vkCmdPipelineBarrier2(commands, &dep);
-                    surfaceTiming(start);
-                    beginGraphics(commands, colors_, depthAttachment_, *graphics_, extent_, true);
+                    if (surfaceTiming) surfaceTiming(start);
+                    if (mask && start) {
+                        transition(commands, mask->image, mask->layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+                        mask->layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+                    }
+                    beginGraphics(commands, colors_, depthAttachment_, *graphics_, extent_, true, start ? mask : nullptr);
                 };
-                if (surfaceTiming) split(true);
-                recordSurface(commands);
-                if (surfaceTiming && !blended.empty()) split(false);
+                if (surfaceTiming || mask) split(true);
+                recordSurface(commands, mask ? scene_->selectedSurface : std::string{});
+                if ((surfaceTiming || mask) && !blended.empty()) split(false);
                 vkCmdBindDescriptorSets(commands, bindPoint, pipelineLayout_, 0, 1, &descriptor_, 0, nullptr);
             }
             if (!blended.empty()) {

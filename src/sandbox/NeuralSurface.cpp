@@ -88,11 +88,24 @@ float NeuralSurface::trace(const NeuralSdfComponent& n, glm::vec3 o, glm::vec3 d
         t = std::max(t, std::min(a, b));
         end = std::min(end, std::max(a, b));
     }
+    float factor = n.relaxation, previous = 0, last = t;
+    bool trial = false;
     for (int step = 0; step < n.maxSteps && t <= end; ++step) {
-        const float f = std::abs(distance(o + t * d));
+        const float value = distance(o + t * d);
+        const float f = std::abs(value);
+        if (trial && (previous * value < 0 || std::abs(previous) + f < t - last)) {
+            factor = .75f;
+            t = last + factor * std::abs(previous);
+            trial = false;
+            continue;
+        }
         if (f <= n.epsilon)
             return t / scale;
-        t += n.relaxation * f;
+        previous = value;
+        last = t;
+        if (t + factor * f > end && factor > 1) factor = .75f;
+        trial = factor > 1;
+        t += factor * f;
     }
     return limit;
 }

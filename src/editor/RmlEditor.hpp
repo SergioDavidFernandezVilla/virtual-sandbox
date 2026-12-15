@@ -25,6 +25,7 @@ class RmlEditor final : private rml::SystemHost {
     void projectRoot(std::filesystem::path root) { scene_.projectRoot = std::move(root); }
     void process(const SDL_Event &event);
     void update();
+    void benchmarkSelection(const char* id) { scene_.selected = id; }
     void requestPlay() { action(rml::Action::play); }
     void requestClose() { action(rml::Action::exit); }
     void suspendViewport();
@@ -32,6 +33,7 @@ class RmlEditor final : private rml::SystemHost {
     bool exiting() const { return exiting_; }
     ViewportState &viewport() { return viewport_; }
     RmlVulkanRenderInterface &renderInterface() { return render_; }
+    std::string selectedSurface() const { return visibleGuides() ? guides_.neural : std::string{}; }
     const GpuImage& compose(VkCommandBuffer, const GpuImage&);
     void begin(std::size_t slot, VkExtent2D extent, const TcpStatus *status, bool mcp, float delta,
                rml::UiTimings *timings = nullptr);

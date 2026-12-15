@@ -51,7 +51,7 @@ void entityFields(std::vector<Field> &fields, SceneEditor &editor, const Edit *c
                 n.maxSteps = int(v[0]);
             if (field({"Neural SDF", "neural-epsilon", "Hit epsilon", {n.epsilon}, 1, .0001, .00001, 1}))
                 n.epsilon = xyz.x;
-            if (field({"Neural SDF", "neural-relaxation", "Step relaxation", {n.relaxation}, 1, .01, .01, 1}))
+            if (field({"Neural SDF", "neural-relaxation", "Step relaxation", {n.relaxation}, 1, .01, .01, 1.5}))
                 n.relaxation = xyz.x;
             if (field({"Neural SDF", "neural-ao", "AO", {n.ao}, 1, .01, 0, 1})) n.ao = xyz.x;
             if (n != *e.neural) bus.preview(source, SetNeural{id, n});

@@ -17,6 +17,7 @@ public:
     void configure(VkFormat format);
     void begin(std::size_t slot);
     void bindViewport(const GpuImage& image, bool final, bool premultiplied, bool signedField, bool depth);
+    GpuImage& prepareOverlay(const GpuImage&);
     const GpuImage& compose(VkCommandBuffer, const GpuImage&, class Experiment&, const Guides&);
     void releaseViewport();
     void render(VkCommandBuffer commands, VkImageView target, VkExtent2D extent);

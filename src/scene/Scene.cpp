@@ -54,7 +54,7 @@ void validate(const SceneEntity& e) {
         const auto& n = *e.neural;
         if (e.mesh || e.sprite2D || n.model.empty() || n.model.find(char(0)) != std::string::npos ||
             n.maxSteps < 1 || n.maxSteps > 512 || !(n.epsilon > 0 && n.epsilon <= 1) ||
-            !(n.relaxation > 0 && n.relaxation <= 1) || !(n.ao >= 0 && n.ao <= 1))
+            !(n.relaxation > 0 && n.relaxation <= 1.5f) || !(n.ao >= 0 && n.ao <= 1))
             throw std::invalid_argument("Invalid neural_sdf model, component combination or tracing parameters");
         validatePbrMaterial(n.material);
     }

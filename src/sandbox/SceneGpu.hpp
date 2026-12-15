@@ -6,6 +6,7 @@
 #include "sandbox/NeuralSurface.hpp"
 
 namespace vsb {
+struct GpuImage;
 struct alignas(16) GpuSceneObject {
     glm::mat4 model{1};
     glm::mat4 inv_model{1};
@@ -34,6 +35,7 @@ struct PbrDraw {
 struct SurfaceDraw {
     std::string id;
     bool shadow, inside, mirrored;
+    unsigned weightOffset;
 };
 struct SurfaceData {
     glm::mat4 model, inverse, vp, light;
@@ -55,6 +57,9 @@ public:
     void prepareNeural(const std::string& name);
     const NeuralSurface& surface(const std::string& name) const { return *surfaces_.at(name); }
     void prepareFrame(const CameraUBO& camera, size_t slot);
+    static constexpr unsigned uniformBytes = 4048;
+    GpuImage* selectionMask = nullptr;
+    std::string selectedSurface;
     std::vector<SurfaceDraw> surfaces;
     std::array<VkDescriptorBufferInfo,2> surfaceBuffers() const;
     const GpuMesh& mesh(const std::string& name) const { return *meshes_.at(name); }
