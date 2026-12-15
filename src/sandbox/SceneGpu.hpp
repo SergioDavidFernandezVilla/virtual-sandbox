@@ -3,6 +3,7 @@
 #include "sandbox/MaterialBindings.hpp"
 #include "scene/SceneSerializer.hpp"
 #include <map>
+#include "sandbox/NeuralSurface.hpp"
 
 namespace vsb {
 struct alignas(16) GpuSceneObject {
@@ -30,13 +31,32 @@ struct PbrDraw {
     MeshAlphaMode alpha;
     glm::vec3 center;
 };
+struct SurfaceDraw {
+    std::string id;
+    bool shadow, inside, mirrored;
+};
+struct SurfaceData {
+    glm::mat4 model, inverse, vp, light;
+    glm::vec4 eye, sun, base, emission, factors, trace;
+    glm::uvec4 meta;
+};
+static_assert(sizeof(SurfaceData) == 368);
 class SceneGpu {
 public:
+    static bool hasSurfaces(const SceneDocument* doc) {
+        if (doc) for (const auto& id : doc->scene.orderedIds())
+            if (doc->scene.entity(id).neural) return true;
+        return false;
+    }
     SceneGpu(const VulkanContext& gpu, const Manifest& pipeline, SceneDocument& scene, bool picking = false);
     ~SceneGpu();
     const PickMeshes& pickMeshes() const { return pickMeshes_; }
     void prepareMesh(const std::string& name);
-    void prepareFrame();
+    void prepareNeural(const std::string& name);
+    const NeuralSurface& surface(const std::string& name) const { return *surfaces_.at(name); }
+    void prepareFrame(const CameraUBO& camera, size_t slot);
+    std::vector<SurfaceDraw> surfaces;
+    std::array<VkDescriptorBufferInfo,2> surfaceBuffers() const;
     const GpuMesh& mesh(const std::string& name) const { return *meshes_.at(name); }
     std::filesystem::path meshPath(const std::string& name) const;
     const std::vector<const GpuMesh*>& draws() const { return draws_; }
@@ -58,6 +78,12 @@ private:
     Buffer allocate(VkBufferUsageFlags usage, VkDeviceSize bytes);
     void release(Buffer& buffer);
     void upload(Buffer& buffer, const void* data, VkDeviceSize bytes);
+    PickSurfaces surfaces_;
+    SurfaceCache models_;
+    Buffer instances_, weights_;
+    std::map<size_t, std::vector<Buffer>> retired_;
+    std::vector<const NeuralSurface*> uploaded_;
+    void prepareSurfaces(const CameraUBO&, size_t, const glm::mat4&, glm::vec4, unsigned);
     const VulkanContext& gpu_;
     SceneDocument& document_;
     bool picking_;

@@ -93,6 +93,7 @@ void ExperimentPass::descriptors(VkDescriptorPool pool, const Manifest& manifest
     allocate.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     allocate.descriptorPool = pool;
     allocate.descriptorSetCount = 1;
+    sceneLayout_ = setLayout;
     allocate.pSetLayouts = &setLayout;
     VK_CHECK(vkAllocateDescriptorSets(gpu_.device, &allocate, &descriptor_));
 

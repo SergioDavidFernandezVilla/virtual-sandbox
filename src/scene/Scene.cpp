@@ -50,6 +50,14 @@ void validate(const SceneEntity& e) {
     if (e.mesh && (e.mesh->mesh.empty() || e.mesh->mesh.find('\0') != std::string::npos ||
         !finite(e.mesh->base_color)))
         throw std::invalid_argument("Invalid mesh name or color");
+    if (e.neural) {
+        const auto& n = *e.neural;
+        if (e.mesh || e.sprite2D || n.model.empty() || n.model.find(char(0)) != std::string::npos ||
+            n.maxSteps < 1 || n.maxSteps > 512 || !(n.epsilon > 0 && n.epsilon <= 1) ||
+            !(n.relaxation > 0 && n.relaxation <= 1) || !(n.ao >= 0 && n.ao <= 1))
+            throw std::invalid_argument("Invalid neural_sdf model, component combination or tracing parameters");
+        validatePbrMaterial(n.material);
+    }
     if (e.mesh) validatePbrMaterial(e.mesh->material);
     if (e.light && (!std::isfinite(e.light->shadowBias) || !std::isfinite(e.light->normalBias) ||
                     e.light->shadowBias < 0 || e.light->normalBias < 0))
@@ -81,6 +89,7 @@ SceneEntity Scene::entity(const std::string& id) const {
     const auto& registry = data_->registry;
     SceneEntity result{registry.get<IdComponent>(handle), hierarchy(id).parent_id,
                        registry.get<TransformComponent>(handle), {}, {}};
+    if (const auto* n = registry.try_get<NeuralSdfComponent>(handle)) result.neural = *n;
     if (const auto* mesh = registry.try_get<MeshComponent>(handle))
         result.mesh = *mesh;
     if (const auto* light = registry.try_get<LightComponent>(handle))
@@ -187,6 +196,7 @@ void Scene::replace(const SceneEntity& e) {
         registry.get<WorldTransformComponent>(handle).dirty = true;
     }
     registry.get<IdComponent>(handle).name = e.identity.name;
+    setOptional(registry, handle, e.neural);
     setOptional(registry, handle, e.mesh);
     setOptional(registry, handle, e.light);
     setOptional(registry, handle, e.sprite2D);
@@ -228,7 +238,7 @@ void Scene::update_world_transforms() {
 
 void Scene::setBounds(const std::string& mesh, SceneBounds bounds) { data_->bounds[mesh] = bounds; }
 
-std::optional<std::string> Scene::pick_entity(glm::vec3 origin, glm::vec3 direction, const PickMeshes* meshes) {
+std::optional<std::string> Scene::pick_entity(glm::vec3 origin, glm::vec3 direction, const PickMeshes* meshes, const Refine& refine) {
     if (!finite(origin) || !finite(direction) || direction == glm::vec3{0})
         return {};
     update_world_transforms();
@@ -236,6 +246,12 @@ std::optional<std::string> Scene::pick_entity(glm::vec3 origin, glm::vec3 direct
     auto closest = std::numeric_limits<float>::infinity();
     for (const auto& id : orderedIds()) {
         const auto* mesh = data_->registry.try_get<MeshComponent>(data_->find(id));
+        const auto* n = data_->registry.try_get<NeuralSdfComponent>(data_->find(id));
+        if (n && n->visible && refine) {
+            const auto& inv = world(id).inv_world_matrix;
+            float t = refine(*n, glm::vec3(inv*glm::vec4(origin,1)), glm::vec3(inv*glm::vec4(direction,0)), closest);
+            if (t < closest) { closest = t; hit = id; }
+        }
         if (!mesh || !mesh->visible)
             continue;
         const auto& inverse = world(id).inv_world_matrix;

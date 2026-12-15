@@ -192,6 +192,8 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
         const auto delta = window && displayed ? std::chrono::duration<float>(start - previous).count() : fixedDelta;
         const bool save = readback && report_.frames + 1 == options_.frames;
         if (chain) {
+            if (profile && sandbox.active() && SDL_getenv("VSB_BENCH_REDRAW"))
+                sandbox.experiment().invalidate();
             PresentFrame present{*chain, rebuild, rml.get()};
             const auto validationBefore = report_.validationCount();
             if (!renderer.draw(sandbox, nullptr, delta, nullptr, &present, steppedJob))
@@ -232,8 +234,15 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
                 }
             }
         }
-        if (profile)
+        if (profile) {
+            if (profile->current.executed && sandbox.active()) {
+                for (const auto& pass : sandbox.experiment().profiler.last().passes) {
+                    if (pass.name == "neural_forward") profile->current.forward = pass.ms;
+                    if (pass.name == "neural_shadow") profile->current.shadow = pass.ms;
+                }
+            }
             profile->finish(gpu);
+        }
         previous = start;
         displayed = true;
         if (save) {

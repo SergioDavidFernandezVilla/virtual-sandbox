@@ -64,6 +64,7 @@ Use `--config-dir` to isolate recent projects. Windowed composition keeps the ed
 | [`mrt_smoke`](experiments/mrt_smoke/experiment.toml) | Two graphics attachments combined in compute |
 | [`render_2d_smoke`](experiments/render_2d_smoke/scene.vsb.toml) | Compute heatmap, instanced SDF primitives, blending and layers |
 | [`pbr_showcase`](experiments/pbr_showcase/scene.vsb.toml) | Forward HDR shading, shadows, IBL, bloom and tone mapping |
+| [`neural_pbr_showcase`](experiments/neural_pbr_showcase/scene.vsb.toml) | Trained FP16 torus in Forward HDR with glTF depth, PCF shadows and native selection |
 | [`neural_sdf_3d_train`](experiments/neural_sdf_3d_train/experiment.toml) | Tetrahedral Eikonal training on analytic CSG or a closed glTF mesh, diagnostic tracing and slices |
 | [`neural_sdf_train`](experiments/neural_sdf_train/experiment.toml) | GPU training of a 2D signed distance field and live isolines |
 
@@ -119,6 +120,12 @@ To keep the engine running, start `& $exe --headless --listen 127.0.0.1:7777` an
 
 The application stores local configuration in TOML. The experiments include their manifests and sample assets.
 
+### Neural PBR surfaces
+
+Open [Neural PBR Showcase](experiments/neural_pbr_showcase/scene.vsb.toml) with `--run`. Select the copper torus to see the inner and outer contours. Use Inspector to change the tracing budget, cast shadows or adjust the PBR factors. Choose a relative VSBN v2 model through Assets or the component model selector. The 3D model ships with the scene. Running it requires Slang and GLSL compilers, with no training step.
+
+See the [component contract](SANDBOX_SPEC.md#neural-pbr-surfaces) and [performance measurements](docs/BENCHMARKS.md#phase-6c). Run `python -B tests/neural_pbr_smoke.py $exe` for isolated pixel tests. The editor test below includes both training and surfaces. Add `--surface-only` to run only the hybrid scene.
+
 ### Neural SDF 3D
 
 Open `experiments/neural_sdf_3d_train/experiment.toml`. Set `objective.steps_per_frame` to 8 in Edit and press Play for eight Adam steps per frame. Use `objective.view_mode` 0 for the orbit preview, 1 for isolines or 2 for gradient error. Set `field.slice_axis` and `field.slice_pos` for either slice. See the [3D training contract](SANDBOX_SPEC.md#3d-training) and [measurements](docs/BENCHMARKS.md#phase-6b).
@@ -143,7 +150,7 @@ python -B scripts/sync_arch_skill.py --check
 git diff --check
 ```
 
-CTest registers 51 tests per configuration, including CPU checks, real RML and RCSS document tests, MCP jobs and Vulkan render smoke tests. Run the five MCP scripts above for each executable. They require Python 3, PowerShell 7, Vulkan and loopback access.
+CTest registers 52 tests per configuration, including CPU checks, real RML and RCSS document tests, MCP jobs and Vulkan render smoke tests. Run the five MCP scripts above for each executable. They require Python 3, PowerShell 7, Vulkan and loopback access.
 
 For full GPU and interactive coverage use a visible Windows desktop at 100% scaling. Run these commands for each build with the matching `$exe` and a separate output directory.
 

@@ -52,6 +52,7 @@ void RmlEditor::refreshGuides() {
                  glm::vec2(size.width, size.height) / scale_, experiment.hasPremultipliedOutput());
     auto& scene = runtime_.scene()->scene;
     guides_.mesh.clear();
+    guides_.neural.clear();
     std::optional<Sprite2DComponent> sprite;
     if (scene.contains(scene_.selected)) {
         const auto entity = scene.entity(scene_.selected);
@@ -60,6 +61,7 @@ void RmlEditor::refreshGuides() {
             gizmo_.pivot(scene.world(scene_.selected).world_matrix, entity.transform);
             if (gizmo_.flat)
                 sprite = entity.sprite2D;
+            else if (entity.neural && entity.neural->visible) guides_.neural = scene_.selected;
             else if (entity.mesh && experiment.sceneGpu())
                 guides_.mesh = entity.mesh->mesh;
         }
@@ -145,7 +147,10 @@ void RmlEditor::pointer(rml::ViewInput input) {
             else {
                 const auto ray = exp.camera.screen_to_ray(uv, extent.x / extent.y);
                 scene_.select(
-                    doc->scene.pick_entity(ray.origin, ray.direction, &exp.sceneGpu()->pickMeshes()).value_or(""));
+                    doc->scene.pick_entity(ray.origin, ray.direction, &exp.sceneGpu()->pickMeshes(),
+                    [&](const NeuralSdfComponent& n, glm::vec3 o, glm::vec3 d, float limit) {
+                        return exp.sceneGpu()->surface(n.model).trace(n,o,d,limit);
+                    }).value_or(""));
             }
         }
         state = {};

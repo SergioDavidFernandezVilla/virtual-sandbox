@@ -1,5 +1,15 @@
 # virtualSandbox architecture
 
+## Neural PBR rendering
+
+The scene owns a serializable NeuralSdfComponent and PbrMaterial. CommandBus validates model assignments before committing edits and restores model references on Undo. RmlViewport passes a CPU refinement callback to Scene::pick_entity. Its parameter stays in world units after conversion to local space, so a triangle and a neural hit can compete under a nonuniform parent scale.
+
+[NeuralSurface](../src/sandbox/NeuralSurface.cpp) validates v2 and decodes both disk precisions through NeuralModel. SurfaceCache keys immutable models by canonical path. Each model has 1,010 packed uint32 words and a CPU view rounded to the same half values. [SurfaceBuffers](../src/sandbox/SurfaceBuffers.cpp) concatenates distinct active models once per membership change. Instance records carry the offset, transform pair, camera, sun and factors. Replaced allocations retire on reuse of the recording slot after its fence. In-place mapped writes and descriptor updates rely on the completed experiment submission in FrameRenderer. Destroying an experiment also drains pending allocations.
+
+[SurfacePass](../src/sandbox/SurfacePass.cpp) reuses the scene descriptor set and binds instance and weight SSBOs at set 1. The Slang box uses 36 Vulkan vertex indices and a four-byte draw index pushed to both stages. This keeps the weight offset uniform across fragments without requiring a subgroup extension. Exterior rays start at the clipped entry and export DepthLess under reverse-Z. Camera containment or a clipped entrance switches to the back face with unrestricted depth. The fragment evaluates four Fourier bands, two SiLU layers and a linear output. Both CPU and GPU march the absolute field times the relaxation factor. Learned fields can miss very thin surfaces if the step is too large. The shader transforms the tetrahedral gradient by the inverse transpose and shades the projected hit with the same GGX, PCF and split-sum IBL equations as mesh.frag. The Slang implementation mirrors the GLSL equations. Bloom and ACES use the original compute shaders.
+
+The shadow variant follows parallel rays from the light-facing box boundary. Within the shadow and HDR graph nodes, a Synchronization2 attachment barrier separates opaque mesh draws and neural draws. The latter resume dynamic rendering with LOAD so timestamp boundaries stay outside rendering on the 780M. Blended geometry follows. The private R8 mask reuses the primary trace with read-only D32, so the outline follows visible surfaces and holes. The grid reads the same depth. No guide writes to DrawImage.
+
 ## Boundaries and state ownership
 
 | Component | Responsibility |

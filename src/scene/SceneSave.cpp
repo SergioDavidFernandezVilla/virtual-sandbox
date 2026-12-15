@@ -59,21 +59,34 @@ toml::table writeEntity(const SceneEntity& entity, const fs::path& source, const
         data.insert("mesh", isMeshPath(mesh->mesh) && !path.has_root_path() && source != target ?
             relativeAsset(source / path, target) : mesh->mesh);
         writeVector(data, "color", mesh->base_color, glm::vec4{1});
+        if (!mesh->visible)
+            data.insert("visible", false);
+    }
+    if (const auto& n = entity.neural) {
+        auto path = pathFromText(n->model);
+        toml::table fields{{"model", !path.has_root_path() && source != target ?
+            relativeAsset(source / path, target) : n->model}, {"max_steps", n->maxSteps},
+            {"hit_epsilon", n->epsilon}, {"step_relaxation", n->relaxation},
+            {"cast_shadows", n->shadows}, {"visible", n->visible}};
+        fields.is_inline(true);
+        data.insert("neural_sdf", std::move(fields));
+    }
+    if (entity.mesh || entity.neural) {
+        const auto& pbr = entity.neural ? entity.neural->material : entity.mesh->material;
         toml::table material;
-        if (mesh->material.baseColor)
-            writeVector(material, "base_color", *mesh->material.baseColor, glm::vec4(-1));
-        if (mesh->material.metallic)
-            material.insert("metallic", *mesh->material.metallic);
-        if (mesh->material.roughness)
-            material.insert("roughness", *mesh->material.roughness);
-        if (mesh->material.emissive)
-            writeVector(material, "emissive", *mesh->material.emissive, glm::vec3(-1));
+        if (entity.neural) material.insert("ao", entity.neural->ao);
+        if (pbr.baseColor)
+            writeVector(material, "base_color", *pbr.baseColor, glm::vec4(-1));
+        if (pbr.metallic)
+            material.insert("metallic", *pbr.metallic);
+        if (pbr.roughness)
+            material.insert("roughness", *pbr.roughness);
+        if (pbr.emissive)
+            writeVector(material, "emissive", *pbr.emissive, glm::vec3(-1));
         if (!material.empty()) {
             material.is_inline(true);
             data.insert("material", std::move(material));
         }
-        if (!mesh->visible)
-            data.insert("visible", false);
     }
     if (const auto& light = entity.light) {
         toml::table fields;

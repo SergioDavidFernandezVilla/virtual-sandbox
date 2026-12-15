@@ -54,6 +54,18 @@ def main():
     reopened = call("load_experiment", path="build/m7_saved.vsb.toml")
     reloaded_state = call("get_state", include_scene=True)
 
+    hybrid = call("load_experiment", path="experiments/neural_pbr_showcase/scene.vsb.toml")
+    surface = dict(model="torus.vsbnn", cast_shadows=False, roughness=.125, max_steps=48)
+    instance = edit(dict(op="create", id="other", neural_sdf=surface, pos=[2, 1, 0]))
+    live = call("get_state", include_scene=True)
+    invalid_surface = edit(dict(op="set_neural_sdf", id="other", neural_sdf=dict(model="missing.vsbnn")))
+    retained = call("get_state", include_scene=True)
+    both = call("step_and_capture", frames=2, out="build/6c-instances.png")
+    remove = edit(dict(op="set_neural_sdf", id="other", neural_sdf=None))
+    removed = call("get_state", include_scene=True)
+    restore = edit(dict(op="undo"))
+    restored = call("get_state", include_scene=True)
+
     report_path = ROOT / "build/m7_mcp.json"
     process = subprocess.run(
         [str(EXE), "--mcp", "--headless", "--report", str(report_path)], cwd=ROOT,
@@ -101,6 +113,14 @@ def main():
     assert state(redone)[1] == entities
     assert not result(saved)["dirty"] and not state(saved_state)[0]["dirty"]
     assert result(reopened)["status"] == "ok" and state(reloaded_state)[1] == entities
+    assert result(hybrid)["status"] == "ok" and result(instance)["created"] == ["other"]
+    n = state(live)[1]["other"]["neural_sdf"]
+    assert all(n[k] == v for k, v in surface.items())
+    assert result(invalid_surface, error=True)["status"] == "error"
+    assert state(live) == state(retained)
+    assert not result(both)["validation_errors"]
+    assert result(remove)["undo_depth"] == 2 and "neural_sdf" not in state(removed)[1]["other"]
+    assert result(restore)["undo_depth"] == 1 and state(restored)[1] == state(live)[1]
     report = json.loads(report_path.read_text(encoding="utf-8"))
     assert report["status"] == "ok" and report["shader_errors"] == report["validation_errors"] == []
     print(f"MCP scene: exit=0, JSON-RPC={len(messages)}, tools={len(tools)}, PNG={png.stat().st_size} bytes")

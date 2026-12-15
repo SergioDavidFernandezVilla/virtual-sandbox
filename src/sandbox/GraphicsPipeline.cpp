@@ -123,7 +123,7 @@ VkPipeline graphicsPipeline(const VulkanContext& gpu, VkPipelineLayout layout, c
 }
 
 void beginGraphics(VkCommandBuffer commands, std::span<ImageResource* const> colors, GpuImage* depth,
-                   const GraphicsSpec& spec, VkExtent2D extent) {
+                   const GraphicsSpec& spec, VkExtent2D extent, bool resume) {
     std::vector<VkRenderingAttachmentInfo> targets;
     targets.reserve(colors.size());
     for (auto* resource : colors) {
@@ -132,7 +132,7 @@ void beginGraphics(VkCommandBuffer commands, std::span<ImageResource* const> col
         target.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
         target.imageView = color.view;
         target.imageLayout = color.layout;
-        target.loadOp = spec.clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+        target.loadOp = spec.clear && !resume ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
         target.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         if (spec.clear) {
             const auto& rgba = *spec.clear;
@@ -146,7 +146,7 @@ void beginGraphics(VkCommandBuffer commands, std::span<ImageResource* const> col
     if (depth) {
         z.imageView = depth->view;
         z.imageLayout = depth->layout;
-        z.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        z.loadOp = resume ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
         z.storeOp = (depth->inspectable || depth->preserveDepth) ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
         z.clearValue.depthStencil = {0.0f, 0};
     }

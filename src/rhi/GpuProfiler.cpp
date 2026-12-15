@@ -35,6 +35,13 @@ GpuProfiler::GpuProfiler(const VulkanContext& gpu, std::vector<std::string> name
     }
 }
 
+void GpuProfiler::addIntervals(std::string first, std::string second) {
+    // The query pool reserves additional intervals for repeated passes.
+    names_.push_back(std::move(first));
+    names_.push_back(std::move(second));
+    history_ = {};
+}
+
 void GpuProfiler::begin(std::size_t frameSlot, VkCommandBuffer commands) {
     auto& slot = slots_[frameSlot];
     slot.passes.clear();
@@ -70,6 +77,8 @@ double GpuProfiler::singlePassMs(std::size_t frameSlot) const {
 
 void GpuProfiler::collect(std::size_t frameSlot, Report& report) {
     const auto& slot = slots_[frameSlot];
+    while (report.passes.size() < names_.size())
+        report.passes.push_back({names_[report.passes.size()]});
     TimingSample sample{0, std::vector<double>(names_.size()), std::vector<bool>(names_.size())};
     if (slot.pool && !slot.passes.empty()) {
         std::vector<std::uint64_t> ticks(slot.passes.size() * 2);

@@ -32,6 +32,7 @@ DESCRIPTIONS = {
     "experiments/hdri_data/assets": "HDR experiment textures and data.",
     "experiments/hello_sdf": "Minimal SDF ray marching example.",
     "experiments/mrt_smoke": "Graphics writes HDR and LDR targets for compute composition.",
+    "experiments/neural_pbr_showcase": "FP16 neural torus, glTF and directional shadows in Forward HDR.",
     "experiments/neural_sdf_3d_train": "Tetrahedral Eikonal training, diagnostic tracing and slices.",
     "experiments/neural_sdf_train": "GPU training, Adam, signed distance field and isolines.",
     "shaders": "Shared shader sources.",

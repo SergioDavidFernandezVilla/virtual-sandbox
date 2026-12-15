@@ -26,10 +26,14 @@ PassShaders compile(ShaderCompiler& compiler, const PassSpec& pass) try {
     throw;
 }
 
-std::vector<std::string> passNames(const Manifest& manifest) {
+std::vector<std::string> passNames(const Manifest& manifest, const SceneDocument* doc) {
     std::vector<std::string> names;
     for (const auto index : manifest.graph.order)
         names.push_back(manifest.passes[index].name);
+    if (SceneGpu::hasSurfaces(doc)) {
+        names.emplace_back("neural_shadow");
+        names.emplace_back("neural_forward");
+    }
     return names;
 }
 }
@@ -37,7 +41,7 @@ std::vector<std::string> passNames(const Manifest& manifest) {
 Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExtent2D extent, CameraConfig config,
     TextureCache& cache, const Experiment* previous, bool forceAssets, SceneDocument* scene, ShaderCompiler& compiler,
     Telemetry* telemetry, bool picking)
-    : draw(gpu, extent), name(manifest.name), camera(config), profiler(gpu, passNames(manifest)),
+    : draw(gpu, extent), name(manifest.name), camera(config), profiler(gpu, passNames(manifest, scene)),
       gpu_(gpu), cache_(cache), resources_([&] {
           const TelemetrySpan load(telemetry, "resource_load", manifest.name);
           return GpuResources(gpu, manifest, draw, cache, previous ? &previous->resources_ : nullptr, forceAssets);
@@ -188,8 +192,10 @@ void Experiment::record(std::size_t slot, VkCommandBuffer commands, float delta,
     if (scene_) {
         if (environment_ && (environmentPending_ || scene_->needsFrame()))
             refreshEnvironment();
-        scene_->prepareFrame();
+        scene_->prepareFrame(camera.uniforms(float(draw.extent.width) / float(draw.extent.height)), slot);
     }
+    if (scene_ && !scene_->surfaces.empty() && profiler.passCount() == graph_.order.size())
+        profiler.addIntervals("neural_shadow", "neural_forward");
     profiler.begin(slot, commands);
     if (initialize || advance) {
         recordedFrame_ = static_cast<std::uint32_t>(simulationFrame_);
@@ -223,7 +229,15 @@ void Experiment::record(std::size_t slot, VkCommandBuffer commands, float delta,
         profiler.beginPass(slot, commands, current);
         const auto& uses = graph_.passes[i].uses;
         executor_.apply(commands, planner_.before(graph_, uses), resources_);
+        if (profiler.passCount() == graph_.order.size()+2 && pass->layout.materialBindings) {
+            pass->surfaceTiming = [&](bool begin) {
+                profiler.endPass(slot, commands);
+                const size_t neural = graph_.order.size() + (pass->shadowOnly() ? 0u : 1u);
+                profiler.beginPass(slot, commands, begin ? neural : current);
+            };
+        }
         pass->record(commands, camera, view2D, recordedTime_, advance ? delta : 0.0f, recordedFrame_, replay);
+        pass->surfaceTiming = {};
         for (const auto& use : uses)
             if (use.resource == "final" && (use.use == rg::Use::color_write || use.use == rg::Use::storage_write))
                 premultipliedOutput_ = graph_.passes[i].type == "render_2d";

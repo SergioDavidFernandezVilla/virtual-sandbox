@@ -63,7 +63,7 @@ void ShellDocument::forms(const Model &model) {
         for (auto &item : p.components)
             add(html, item.id, item);
         bool mesh = std::ranges::any_of(p.components, [](auto &item) { return item.id == "models"; });
-        mesh = mesh && std::ranges::none_of(p.components, [](auto &item) { return item.id == "light-type"; });
+        mesh = mesh && std::ranges::none_of(p.components, [](auto &item) { return item.id == "light-type" || item.id == "neural-shadow"; });
         markup("component-actions", componentsHtml_, mesh ? "" : html);
         markup("mesh-actions", meshHtml_, mesh ? html : "");
         for (auto &item : p.components)

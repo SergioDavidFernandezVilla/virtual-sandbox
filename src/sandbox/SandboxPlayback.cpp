@@ -22,8 +22,10 @@ void SandboxRuntime::play(std::string selection, bool view2D) {
         temporary->commands.validateSprite([this](const auto& sprite) {
             current_->prepareSprite(gpu_, textures_, *scene_, sprite);
         });
-    if (temporary)
+    if (temporary) {
         temporary->commands.validateMesh([this](const auto& name) { current_->sceneGpu()->prepareMesh(name); });
+        temporary->commands.validateNeural([this](const auto& name) { current_->sceneGpu()->prepareNeural(name); });
+    }
     VK_CHECK(vkDeviceWaitIdle(gpu_.device));
     if (beforeReplace_)
         beforeReplace_();

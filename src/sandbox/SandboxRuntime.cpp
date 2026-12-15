@@ -85,12 +85,17 @@ void SandboxRuntime::activate(const Manifest& manifest, SceneDocument* scene, bo
     std::vector<std::filesystem::path> shaders;
     for (const auto index : manifest.graph.order)
         timings.push_back({manifest.passes[index].name});
+    if (SceneGpu::hasSurfaces(scene)) {
+        timings.push_back({"neural_shadow"});
+        timings.push_back({"neural_forward"});
+    }
     appendFiles(shaders, manifest);
     if (scene && !scene->renderSettings.hdr.empty())
         shaders.push_back(scene->source.parent_path() / shaderPathFromUtf8(scene->renderSettings.hdr));
     if (scene)
         for (const auto& id : scene->scene.orderedIds()) {
             const auto entity = scene->scene.entity(id);
+            if (entity.neural) shaders.push_back(scene->source.parent_path() / shaderPathFromUtf8(entity.neural->model));
             if (entity.mesh)
                 shaders.push_back(next->sceneGpu()->meshPath(entity.mesh->mesh));
             if (entity.sprite2D && !entity.sprite2D->textureFile.empty())
@@ -121,8 +126,10 @@ void SandboxRuntime::activate(const Manifest& manifest, SceneDocument* scene, bo
         scene->commands.validateSprite([this](const auto& sprite) {
             current_->prepareSprite(gpu_, textures_, *scene_, sprite);
         });
-    if (scene)
+    if (scene) {
         scene->commands.validateMesh([this](const std::string& name) { current_->sceneGpu()->prepareMesh(name); });
+        scene->commands.validateNeural([this](const std::string& name) { current_->sceneGpu()->prepareNeural(name); });
+    }
 }
 
 void SandboxRuntime::watch(const Manifest& manifest, bool includeActive) {

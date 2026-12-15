@@ -75,9 +75,15 @@ target_link_libraries(vsb_stb_image PRIVATE vsb_png)
 add_library(vsb_render_graph STATIC src/editor/TargetSelection.cpp src/sandbox/RenderGraph.cpp src/sandbox/RenderGraphBarriers.cpp)
 target_include_directories(vsb_render_graph PUBLIC src)
 
-add_library(vsb_manifest STATIC src/sandbox/NeuralModel.cpp src/sandbox/Manifest.cpp src/sandbox/ManifestResources.cpp src/sandbox/ManifestGraph.cpp)
+add_library(vsb_manifest STATIC src/sandbox/NeuralSurface.cpp src/sandbox/NeuralModel.cpp src/sandbox/Manifest.cpp src/sandbox/ManifestResources.cpp src/sandbox/ManifestGraph.cpp)
 target_include_directories(vsb_manifest PUBLIC src)
 target_link_libraries(vsb_manifest PUBLIC vsb_scene vsb_render_graph PRIVATE vsb_toml)
+if(BUILD_TESTING)
+    add_executable(virtualSandbox_surface_tests tests/neural_surface_tests.cpp)
+    target_link_libraries(virtualSandbox_surface_tests PRIVATE vsb_manifest)
+    add_test(NAME virtualSandbox_surface_tests COMMAND virtualSandbox_surface_tests
+        "${CMAKE_CURRENT_SOURCE_DIR}/experiments/neural_pbr_showcase")
+endif()
 
 add_library(vsb_telemetry STATIC src/core/Telemetry.cpp src/core/GpuTimings.cpp src/core/TelemetryModel.cpp
     src/core/TelemetryStats.cpp src/core/ProcessMetrics.cpp)
@@ -96,7 +102,7 @@ add_library(vsb_experiment STATIC
     src/rhi/VulkanContext.cpp src/rhi/ImageUtils.cpp src/rhi/Frame.cpp src/rhi/GpuProfiler.cpp src/rhi/RenderGraphExecutor.cpp src/rhi/NeuralReadback.cpp
     src/sandbox/ShaderCompiler.cpp src/sandbox/SpriteAssets.cpp src/sandbox/ShaderReflection.cpp
     src/sandbox/Experiment.cpp src/sandbox/ModelExport.cpp src/sandbox/SandboxRuntime.cpp src/sandbox/SandboxPlayback.cpp
-    src/sandbox/EnvironmentMaps.cpp src/sandbox/MaterialBindings.cpp src/sandbox/SceneGpu.cpp src/sandbox/ExperimentPass.cpp src/sandbox/PassBindings.cpp
+    src/sandbox/EnvironmentMaps.cpp src/sandbox/MaterialBindings.cpp src/sandbox/SceneGpu.cpp src/sandbox/SurfaceBuffers.cpp src/sandbox/SurfacePass.cpp src/sandbox/ExperimentPass.cpp src/sandbox/PassBindings.cpp
     src/sandbox/PassDescriptors.cpp src/sandbox/GpuResources.cpp src/sandbox/Render2DPass.cpp
     src/sandbox/GraphicsPipeline.cpp src/sandbox/GltfMaterials.cpp src/sandbox/NeuralSamples.cpp src/sandbox/MeshLoader.cpp src/sandbox/MeshUpload.cpp
     src/sandbox/AssetUpload.cpp src/sandbox/TextureLoader.cpp src/sandbox/AssetBindings.cpp)

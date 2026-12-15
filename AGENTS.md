@@ -40,7 +40,7 @@ Get-Content build/m3_sim.json, build/m3_gltf.json
 All four tests should exit with code 0, report `status: ok` and `validation_errors: []`, and write a valid PNG. Experiment runs should also report `shader_errors: []` and produce non-uniform images.
 Use the `release` preset for both CMake commands when building Release.
 
-CTest registers 42 tests per configuration, including CPU, GPU, MCP and RmlUi document tests. Run `ctest --test-dir build/debug --output-on-failure` and repeat for `build/release`. Follow the [full regression commands](README.md#tests-and-benchmarks) for PBR, neural training, playback, visibility, DOM inspection, headless isolation and exact RGBA comparisons. Use a visible 96 DPI Windows desktop for interactive tests.
+CTest registers 52 tests per configuration, including CPU, GPU, MCP and RmlUi document tests. Run `ctest --test-dir build/debug --output-on-failure` and repeat for `build/release`. Follow the [full regression commands](README.md#tests-and-benchmarks) for PBR, neural training, playback, visibility, DOM inspection, headless isolation and exact RGBA comparisons. Use a visible 96 DPI Windows desktop for interactive tests.
 
 ## Editor and projects
 

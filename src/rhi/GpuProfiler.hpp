@@ -17,6 +17,8 @@ public:
     double singlePassMs(std::size_t frameSlot) const;
     GpuFrameTime last() const;
     double lastTotal() const { return history_.lastTotal(); }
+    void addIntervals(std::string first, std::string second);
+    size_t passCount() const { return names_.size(); }
     bool timestampsAvailable() const { return capacity_ != 0; }
     GpuTimingSnapshot snapshot() const;
 

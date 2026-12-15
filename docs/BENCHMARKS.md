@@ -2,6 +2,46 @@
 
 **All Release measurements on this page ran with `VK_LAYER_KHRONOS_validation` enabled and synchronization validation active.** The [Vulkan constructor](../src/rhi/VulkanContext.cpp) enables both in Release and Debug. A Release diagnostic run with `VK_LOADER_DEBUG=layer` exited with code `0`, and the loader printed `Insert instance layer "VK_LAYER_KHRONOS_validation"`. Timed runs disabled the loader's additional diagnostic logging.
 
+## Phase 6C
+
+The [hybrid scene](../experiments/neural_pbr_showcase/scene.vsb.toml) uses a 768×768 D32 shadow map for the 780M. The original PBR fixture retains its 2048² map. Both use 3×3 PCF. Forward and the visible selection mask allow 64 steps. Shadows allow 40, with the same 0.003 local hit threshold and 0.75 relaxation. The shadow comparison uses a 0.001 depth bias and a 0.025 world normal offset.
+
+### Reproducing the model
+
+The included torus is the 4,432-byte FP16 export in the Phase 6B table, SHA-256 `420956e68fe6e2afe46e3e768955900d93108103359566605b073163bacaff16`. With the original CSG manifest, fixed initial weights and MT19937 seed 61, run the following from the repository root after building Release. The training harness works in a temporary directory and converts the FP32 checkpoint at zero learning rate. Compare the final digest on the reference adapter and toolchain.
+
+~~~powershell
+@'
+from pathlib import Path
+import hashlib, sys, tempfile
+sys.path.insert(0, "tests")
+from neural_3d_smoke import setup, train
+exe = Path("build/release/virtualSandbox.exe").resolve()
+with tempfile.TemporaryDirectory(dir=exe.parent) as tmp:
+    folder = setup(Path(tmp))
+    fp, *_ = train(exe, folder, "trained", 24576, 8)
+    half, *_ = train(exe, folder, "half", 1, 1, model=fp, dtype="fp16")
+    payload = half.read_bytes()
+    print(hashlib.sha256(payload).hexdigest())
+    assert payload == Path("experiments/neural_pbr_showcase/torus.vsbnn").read_bytes()
+'@ | python -B -
+~~~
+
+### Frame timings
+
+Run `python -B scripts/neural_pbr_benchmark.py build/release/virtualSandbox.exe` on a visible 96 DPI desktop. The benchmark discards 30 warmup frames and measures 90 frames with full redraw in both modes. The editor uses a 1280×720 window with an 816×454 viewport in Edit and default guides. The headless target is 1280×720. The opt-in `VSB_BENCH_REDRAW` setting forces evaluation of the unchanged scene only when frame CSV capture is enabled. GPU columns show p50 / p95 in milliseconds. The remainder subtracts the two neural intervals from each submission before calculating percentiles.
+
+| Radeon 780M Release | FPS | GPU | Neural shadow | Neural Forward | Remaining GPU | VRAM |
+|---|---:|---:|---:|---:|---:|---:|
+| Headless | 5.71 | 172.838 / 178.590 | 25.068 / 26.351 | 146.600 / 152.442 | 1.006 / 1.438 | 36 MiB |
+| RmlUi Edit | 10.45 | 91.217 / 94.368 | 24.919 / 25.769 | 64.967 / 67.438 | 1.428 / 1.992 | 100 MiB |
+
+The editor recorded one DOM update per measured frame. The separate selection and reload test reported 100 MiB in each of three Hub → Workspace → Reload UI cycles. Measurements cover observed allocation budgets and do not prove absence of suballocation leaks. SyncVal reported zero errors with VK_LAYER_ENABLES unset.
+
+A draw-uniform index reduced headless Forward median time from 172.773 to 146.600 ms on this setup. The 33.3 ms frame target remains unmet. The shader unpacks FP16 pairs and accumulates in FP32. The dominant cost is repeated field evaluation in the projected box.
+
+At 320×180 the isolated overlap test counted 1,850 mesh wins and 137 neural wins. The caster toggle darkened 192 lower-frame pixels and a glTF sphere darkened 676 visible neural pixels. Debug and Release matched the original frame-four 697×456 RGBA hashes with the UI DLL absent.
+
 ## Phase 6B
 
 Run `python -B tests/neural_3d_smoke.py build/release/virtualSandbox.exe` and repeat with Debug. These measurements use the Radeon 780M, a 27 → 32 → 32 → 1 SiLU MLP, four Fourier bands, h = 1/128 and 24,576 Adam steps at K = 8. The base learning rate is 0.003 with inverse step decay after 8,192 updates. GPU metrics use a fixed held-out batch. The independent FP64 audit uses seed 117, 4,096 surface points and 4,096 volume points. All rows had zero NaN and Inf counts.
