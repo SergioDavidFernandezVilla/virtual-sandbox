@@ -6,23 +6,33 @@ resolution = [640, 400]
 
 [buffers]
 weights = { stride = 4, init_file = "initial.vsbnn" }
-samples = { stride = 4, count = 20480 }
+samples = { stride = 4, count = 107520 }
 partials = { stride = 4, count = 2000 }
 moments = { stride = 4, count = 1000 }
 ranges = { stride = 4, count = 1024 }
-summary = { stride = 4, count = 8 }
+summary = { stride = 4, count = 16 }
+settings = { stride = 4, count = 4 }
 
 [resources]
 field = { format = "r32f" }
+
+[[pass]]
+name = "objective"
+type = "compute"
+shader = "objective.slang"
+inputs = ["summary"]
+outputs = ["settings"]
+dispatch = [1,1,1]
+params = { lambda_eikonal = 0.1, eikonal_eps = 0.0078125 }
 
 [[pass]]
 name = "forward"
 type = "compute"
 shader = "forward.slang"
 training = true
-inputs = ["weights"]
+inputs = ["weights","settings"]
 outputs = ["samples"]
-dispatch = [4,1,1]
+dispatch = [9,1,1]
 
 [[pass]]
 name = "backward"
@@ -31,7 +41,7 @@ shader = "backward.slang"
 training = true
 inputs = ["weights","samples"]
 outputs = ["samples"]
-dispatch = [4,1,1]
+dispatch = [21,1,1]
 
 [[pass]]
 name = "reduce"
@@ -64,10 +74,10 @@ dispatch = [1,1,1]
 [[pass]]
 name = "evaluate"
 type = "compute"
-shader = "forward.slang"
-inputs = ["weights"]
+shader = "evaluate.slang"
+inputs = ["weights","settings"]
 outputs = ["samples"]
-dispatch = [4,1,1]
+dispatch = [9,1,1]
 
 [[pass]]
 name = "field"
@@ -98,4 +108,4 @@ type = "compute"
 shader = "render.slang"
 inputs = ["field"]
 outputs = ["final"]
-params = { spacing = 0.105 }
+params = { spacing = 0.105, view_mode = 0 }

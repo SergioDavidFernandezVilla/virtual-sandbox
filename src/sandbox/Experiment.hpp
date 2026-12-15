@@ -15,6 +15,7 @@ public:
                ShaderCompiler& compiler, Telemetry* telemetry = nullptr, bool picking = false);
 
     void record(std::size_t slot, VkCommandBuffer commands, float delta, bool headless, bool advance = true);
+    void saveModel(const std::filesystem::path& destination) const;
     void preserve(const Experiment& previous);
     void prepareSprite(const VulkanContext& gpu, TextureCache& cache, const SceneDocument& document,
                        const Sprite2DComponent& sprite, bool force = false);

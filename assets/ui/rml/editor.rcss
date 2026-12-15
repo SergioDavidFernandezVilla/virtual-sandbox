@@ -211,7 +211,7 @@ input:focus { background-color: #394457; }
 #shader-errors, #mcp { padding: 10dp; overflow: auto; }
 .warn { color: #ead5a9; }
 .error { color: #e9aca6; }
-#profiler-metrics { margin: 6dp 12dp; white-space: nowrap; color: #bac2d1; }
+.metric-line { margin: 6dp 12dp; font-size: 11dp; white-space: nowrap; color: #bac2d1; }
 #gpu-bars { position: absolute; top: 27dp; bottom: 5dp; left: 10dp; width: 57%; overflow: auto; }
 .timing { display: block; position: relative; height: 20dp; line-height: 20dp; }
 .timing span { position: absolute; left: 38%; top: 6dp; height: 8dp; background-color: #839fca; border-radius: 2dp; }

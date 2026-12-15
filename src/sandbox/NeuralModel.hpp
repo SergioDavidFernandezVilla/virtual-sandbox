@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <span>
 #include <vector>
+#include <array>
 
 namespace vsb {
 struct DenseLayer {
@@ -12,7 +13,12 @@ struct DenseLayer {
 struct NeuralModel {
     std::uint32_t inputs, bands, headerBytes;
     std::vector<DenseLayer> layers;
+    std::array<float, 3> lower{-1,-1,0}, upper{1,1,0};
+    std::uint32_t dtype = 1;
     bool supportsSdfTraining() const;
 };
+using ModelBytes = std::vector<std::byte>;
+ModelBytes decodeModel(std::span<const std::byte> file, NeuralModel& metadata);
+ModelBytes encodeModel(std::span<const std::byte> gpu, const NeuralModel& metadata);
 NeuralModel validateModel(std::span<const std::byte> bytes);
 }

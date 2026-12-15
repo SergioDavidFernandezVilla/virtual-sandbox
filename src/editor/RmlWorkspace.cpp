@@ -215,8 +215,9 @@ Panels RmlEditor::panels(const TcpStatus* listener, bool mcp) {
         p.neural = true;
         p.loss = m->loss;
         p.step = m->step;
-        p.metrics = std::format("Step {}   MSE {:.5g}   |grad| {:.4g}   min/max {:.3f} / {:.3f}   NaN/Inf {} / {}",
-                                m->step, m->loss, m->gradNorm, m->minimum, m->maximum, m->nanCount, m->infCount);
+        p.metrics = std::format("Step {}   Total {:.4g}   Data MSE {:.4g}   Eikonal {:.4g}   Mean |grad| {:.4f}   Error {:.4f}   NaN/Inf {}",
+                                m->step, m->loss, m->dataLoss, m->eikonalLoss, m->meanGradNorm,
+                                m->meanEikonalErr, m->nanCount + m->infCount);
     }
     return p;
 }

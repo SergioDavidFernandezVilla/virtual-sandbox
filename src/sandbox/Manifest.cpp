@@ -193,9 +193,10 @@ Manifest readManifest(const std::filesystem::path& path, const SceneDocument* sc
                         invalid(*neural, std::string("Invalid neural buffer: ") + key);
                 };
                 check("weights", 0);
-                check("summary", 8);
+                check("summary", 16);
+                check("settings", 4);
                 check("moments", 1000);
-                check("samples", 256 * 80);
+                check("samples", 1344 * 80);
                 check("partials", 500 * 4);
                 check("ranges", 256 * 4);
                 const auto fieldImage = manifest.resources.find("field");

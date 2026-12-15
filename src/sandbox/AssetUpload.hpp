@@ -23,6 +23,7 @@ struct BinaryBuffer {
     std::optional<NeuralModel> model;
     AssetFile file;
     std::uint32_t stride;
+    VkDeviceSize gpuBytes{};
     VkBuffer deviceBuffer = VK_NULL_HANDLE;
     VkBuffer initialData = VK_NULL_HANDLE;
 

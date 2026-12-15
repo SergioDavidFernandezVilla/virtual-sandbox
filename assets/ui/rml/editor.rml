@@ -70,7 +70,7 @@
             <div id="console-rows"></div>
         </div>
         <div id="shader-errors" class="tray"></div>
-        <div id="profiler" class="tray"><div id="profiler-metrics"></div><div id="gpu-bars"></div><div id="loss-sparkline"></div></div>
+        <div id="profiler" class="tray"><div id="profiler-metrics" class="metric-line"></div><div id="gpu-bars"></div><div id="loss-sparkline"></div></div>
         <div id="mcp" class="tray"></div>
     </section>
     <footer id="status-bar"><div id="status-message"></div><div id="status-metrics">

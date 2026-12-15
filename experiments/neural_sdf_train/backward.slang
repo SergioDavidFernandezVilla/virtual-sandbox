@@ -5,8 +5,7 @@
 void computeMain(uint i : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     stageWeights(weights, lane, 64, 20, 500);
     uint s = 80*i;
-    float dy = pullLoss(samples[s+42], samples[s+43]);
-    samples[s+45] = dy;
+    float dy = samples[s+45];
     float db[16];
     [ForceUnroll] for (uint j=0; j<16; ++j) {
         db[j] = pullSilu(samples[s+26+j], dy*tile[480+j]);

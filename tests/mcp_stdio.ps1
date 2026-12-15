@@ -15,6 +15,8 @@ try {
         '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"step_and_capture","arguments":{"frames":3,"out":"build/m4_mcp.png"}}}'
         '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"get_gpu_timings"}}'
         '{"jsonrpc":"2.0","id":9,"method":"ping"}'
+        '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"load_experiment","arguments":{"path":"experiments/neural_sdf_train/experiment.toml"}}}'
+        '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"get_neural_metrics"}}'
     )
     $settings = [Diagnostics.ProcessStartInfo]::new()
     $settings.FileName = (Resolve-Path -LiteralPath $Executable).Path
@@ -54,10 +56,18 @@ try {
             $replies.ContainsKey([int]$reply.id)) { throw "Invalid or unexpected JSON-RPC reply: $line" }
         $replies[[int]$reply.id] = $reply.result
     }
-    if ($replies.Count -ne 9 -or $replies[1].protocolVersion -ne '2024-11-05' -or
+    if ($replies.Count -ne 11 -or $replies[1].protocolVersion -ne '2024-11-05' -or
         $replies[1].serverInfo.name -ne 'virtualSandbox' -or $replies[1].serverInfo.version -ne '0.4.0' -or
         $replies[9].Count -ne 0) { throw 'Invalid handshake, notification handling or ping' }
 
+    $metrics = ConvertFrom-Json $replies[11].content[0].text -AsHashtable
+    foreach ($key in 'step','loss','grad_norm','min','max','nan_count','inf_count','nan_inf_count',
+                      'total_loss','data_loss','eikonal_loss','mean_grad_norm','mean_eikonal_err','has_nan_inf') {
+        if (!$metrics.ContainsKey($key)) { throw "Missing neural metric $key" }
+    }
+    if ($metrics.has_nan_inf -isnot [bool] -or $metrics.has_nan_inf -or $metrics.loss -ne $metrics.total_loss) {
+        throw 'Invalid neural metrics'
+    }
     $expected = 'cancel_job,get_gpu_timings,get_job,get_neural_metrics,get_render_graph,get_session_metrics,get_state,load_experiment,reload_experiment,scene_command,set_camera,set_params,set_session_context,start_render_job,step_and_capture'
     $actual = (@($replies[2].tools.name) | Sort-Object) -join ','
     if ($actual -ne $expected) { throw "Unexpected tools: $actual" }

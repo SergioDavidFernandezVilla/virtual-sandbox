@@ -243,6 +243,8 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
     }
     if (profile)
         profile->save(profilePath);
+    if (!options_.saveModel.empty() && report_.ok())
+        sandbox.experiment().saveModel(options_.saveModel);
     flushViewportMetrics();
     if (report_.telemetry && options_.headless && !cliHostMs.empty()) {
         report_.telemetry->modelFrame({}, report_.experiment, report_.ok());

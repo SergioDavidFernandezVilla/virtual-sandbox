@@ -5,8 +5,10 @@
 void computeMain() {
     if (summary[0] == 0) {
         float loss = 0;
-        for (uint i=0; i<256; ++i) loss += samples[80*i+44];
-        summary[7] = asuint(loss/256.0);
+        for (uint i=0; i<320; ++i) loss += samples[80*i+44];
+        float weighted = 0;
+        for (uint i=320; i<576; ++i) weighted += samples[80*i+79];
+        summary[7] = asuint(loss/320 + weighted/256);
     }
     summary[0]++;
 }

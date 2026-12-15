@@ -22,12 +22,16 @@ void ShellDocument::chart(Rect area) {
             renderer.releaseGeometry(curve_);
         curve_ = 0;
         auto [lo, hi] = std::ranges::minmax(samples_);
+        // A log scale keeps late training visible beside the initial drop.
+        const auto scale = [](double loss) { return std::log10(std::max(1e-12, loss)); };
+        lo = scale(lo);
+        hi = scale(hi);
         std::vector<Vertex> points;
         std::vector<int> indices;
         Point previous{};
         for (int i = 0; i < int(samples_.size()); ++i) {
             float x = float(i) * float(area.width) / float(samples_.size() - 1);
-            float y = 2 + float(hi == lo ? .5 : (hi - samples_[i]) / (hi - lo)) * float(area.height - 4);
+            float y = 2 + float(hi == lo ? .5 : (hi - scale(samples_[i])) / (hi - lo)) * float(area.height - 4);
             if (i) {
                 // Offset perpendicular to each segment, even on steep loss changes.
                 float dx = x - previous.x, dy = y - previous.y;

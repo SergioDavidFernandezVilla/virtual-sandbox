@@ -2,6 +2,36 @@
 
 **All Release measurements on this page ran with `VK_LAYER_KHRONOS_validation` enabled and synchronization validation active.** The [Vulkan constructor](../src/rhi/VulkanContext.cpp) enables both in Release and Debug. A Release diagnostic run with `VK_LOADER_DEBUG=layer` exited with code `0`, and the loader printed `Insert instance layer "VK_LAYER_KHRONOS_validation"`. Timed runs disabled the loader's additional diagnostic logging.
 
+## Phase 6A · Neural SDF 2D
+
+Run `python -B tests/neural_smoke.py build/release/virtualSandbox.exe` and repeat with Debug. The default 10→16→16→1 SiLU model starts from the same v1 payload in a v2 container. The spatial step is 1/128, the squared norm offset is 1e−8 and the learning rate is 0.01. Both configurations produced identical FP32 files after 1024 steps on the Radeon 780M. Reloading with a zero learning rate reproduced the trained image exactly. The regularized model SHA-256 was `722c7011856bed960f6535976b5627429ee4e650508316522ef85d77fab5bfc4`.
+
+| Evaluation | λ | Step | Data MSE | Eikonal MSE | Mean spatial norm | Mean absolute norm error |
+|---|---:|---:|---:|---:|---:|---:|
+| GPU fixed grid | 0.1 | 0 | 0.15486048 | 0.28338683 | 1.169363 | 0.429076 |
+| GPU fixed grid | 0.1 | 64 | 0.00058983 | 0.02959499 | 0.964831 | 0.123707 |
+| GPU fixed grid | 0.1 | 256 | 0.00004396 | 0.00382056 | 0.997170 | 0.037120 |
+| GPU fixed grid | 0.1 | 512 | 0.00002056 | 0.00268751 | 0.999682 | 0.028019 |
+| GPU fixed grid | 0.1 | 1024 | 0.00001063 | 0.00173509 | 0.999106 | 0.021425 |
+| GPU fixed grid | 0 | 1024 | 0.00001590 | 0.01336706 | 0.964398 | 0.078750 |
+| CPU 128×128 | 0.1 | 1024 | 0.00001063 | 0.00228179 | 0.996266 | 0.021798 |
+| CPU 128×128 | 0 | 1024 | 0.00001590 | 0.02308699 | 0.951772 | 0.087874 |
+
+The CPU audit evaluates the exported weights in binary64 over the entire square. Both grids retain the same 320 supervised points for data MSE. The independent spatial error fell by 75.2% against the control. Adam showed small reversals, including an increase in Eikonal MSE from 0.1670 at step 1 to 0.1933 at step 4. The average error does not bound individual points near the circle center, where the target distance has no unique gradient.
+
+The GPU gradient checks read 20 weights and biases after fixed-order reduction. Debug and Release gave the same maximum absolute and relative errors. With λ = 0 these were 2.98023e−8 and 4.36557e−6. With λ = 0.1 they were 3.30037e−8 and 5.05828e−5. See [the numerical test](ARCHITECTURE.md#neural-sdf-compute) for the near-zero denominator and tolerances.
+
+### Release timing
+
+Run `python -B scripts/benchmark.py --mode editor --exe build/release/virtualSandbox.exe` with the same 5C.3 setup below. The Radeon 780M ran three repetitions per mode, 120 warmup frames and 300 retained frames per repetition. CPU and GPU times are pooled p50/p95 in milliseconds. The window used FIFO at 200 Hz. All twelve reports including PBR were clean with SyncVal enabled and layer overrides cleared.
+
+| Scene | Mode | FPS | CPU ms | GPU ms | VRAM MiB | RSS MiB |
+|---|---|---:|---:|---:|---:|---:|
+| neural_sdf_train | rmlui | 200.0 | 4.987/5.471 | 1.603/1.747 | 36 | 226 |
+| neural_sdf_train | headless | 627.8 | 1.570/1.857 | 0.988/1.101 | 36 | 157 |
+
+Compared with 5C.3, median GPU time rose by 0.411 ms in Play and 0.215 ms headless. The window retained its presentation rate. Headless throughput fell from 764.3 to 627.8 FPS. The graph executed for all 900 retained frames in each mode. Each of the 2160 recorded Play frames had one DOM update. Every nonzero device-local heap sample was 36 MiB. The separate panel tests also measured 36 MiB before and after two seconds of Play in both configurations.
+
 ## Phase 5C.3 · Single RmlUi editor, Release
 
 Measured on Windows x64 with AMD Radeon 780M Graphics and FIFO at 200 Hz. The engine enabled synchronization validation. The harness cleared `VK_LAYER_ENABLES` and other layer overrides. No loader diagnostics, MCP polling, inspection or screenshots ran during timing.

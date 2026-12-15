@@ -1,6 +1,10 @@
 // VSBN v1: addresses are 32-bit words relative to the aligned payload.
 [Differentiable]
-float silu(float x) { return x / (1.0 + exp(-x)); }
+float silu(float x) {
+    if (x >= 0) return x / (1.0 + exp(-x));
+    float t = exp(x);
+    return x*t / (1.0+t);
+}
 
 float activation(float x, uint kind) {
     if (kind == 1) return max(0.0, x);

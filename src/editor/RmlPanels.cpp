@@ -223,11 +223,11 @@ void ShellDocument::telemetry() {
             samples_.clear();
         lastStep_ = p.step;
         samples_.push_back(p.loss);
-        if (samples_.size() > 128)
+        if (samples_.size() > 2048)
             samples_.pop_front();
         dirtyChart_ = true;
     }
     element("loss-sparkline")->SetClass("hidden", !p.neural);
-    text(*element("loss-sparkline"), std::format("Loss   /   {} samples", samples_.size()));
+    text(*element("loss-sparkline"), std::format("Total loss (log)   /   {} samples", samples_.size()));
 }
 } // namespace vsb::rml

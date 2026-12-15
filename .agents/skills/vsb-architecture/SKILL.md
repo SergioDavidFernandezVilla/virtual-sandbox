@@ -13,7 +13,8 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
 - `experiments/` contains manifests, shaders, and assets. Add or iterate on experiments without changing C++.
 - `docs/` covers engine flows and reproducible GPU, host, and MCP measurements.
 - `src/scene/` isolates EnTT, hierarchy, `.vsb.toml` serialization, picking, and `CommandBus` from RmlUi and Vulkan. Use `scene_command` for entity operations.
-- CTest registers 42 tests in each configuration. Run `python scripts/sync_arch_skill.py` after updating tracked paths in the Git index. Check the generated map with `python -B scripts/sync_arch_skill.py --check`.
+- The neural profile uses a 2D SiLU MLP, centered spatial differences and fixed-order Adam reductions. NeuralModel validates VSBN v1/v2 and expands disk weights to FP32. ModelExport saves v2 on request. NeuralReadback copies a 64-byte snapshot per slot for the profiler, telemetry and MCP. See SANDBOX_SPEC.md for both layouts.
+- CTest registers 46 tests in each configuration. Run `python scripts/sync_arch_skill.py` after updating tracked paths in the Git index. Check the generated map with `python -B scripts/sync_arch_skill.py --check`.
 
 <!-- AUTO-ARCH:START -->
 
@@ -37,7 +38,7 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
           assets/ — 3 other — HDR experiment textures and data.
         hello_sdf/ — 2 shaders, 1 other — Minimal SDF ray marching example.
         mrt_smoke/ — 3 shaders, 1 other — Graphics writes HDR and LDR targets for compute composition.
-        neural_sdf_train/ — 10 shaders, 2 other — GPU training, Adam, signed distance field and isolines.
+        neural_sdf_train/ — 12 shaders, 2 other — GPU training, Adam, signed distance field and isolines.
         pbr_showcase/ — 13 shaders, 4 other — Forward glTF PBR, directional shadows, IBL, bloom, and ACES.
         render_2d_smoke/ — 1 shaders, 1 other — Compute heatmap and blended instanced SDF regression scene.
         sdf_showcase/ — 3 shaders, 1 other — SDF scene with finishing effects and post-processing.
@@ -49,8 +50,8 @@ description: Current map of virtualSandbox modules and layer boundaries. Read it
         core/ — 22 cpp/hpp — CLI, reverse-Z camera, reports, and shared utilities.
         editor/ — 46 cpp/hpp — RmlUi Project Hub and Workspace, viewport gestures, and project operations.
         rhi/ — 31 cpp/hpp, 10 shaders — Vulkan resources, frame synchronization, UI presentation and readback.
-        sandbox/ — 55 cpp/hpp, 6 shaders — Manifests, passes, reflection, simulation, and asset loading.
+        sandbox/ — 56 cpp/hpp, 6 shaders — Manifests, passes, reflection, simulation, and asset loading.
         scene/ — 15 cpp/hpp — ECS, hierarchy, TOML serialization, picking, and command history.
-      tests/ — 29 cpp/hpp, 19 other — Editor, scene, and MCP transport tests.
+      tests/ — 30 cpp/hpp, 21 other — Editor, scene, and MCP transport tests.
 
 <!-- AUTO-ARCH:END -->
