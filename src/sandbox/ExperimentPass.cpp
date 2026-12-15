@@ -137,7 +137,7 @@ void ExperimentPass::configureDispatch(const Manifest& manifest, const PassSpec&
 }
 
 void ExperimentPass::record(VkCommandBuffer commands, const Camera& camera, const Camera2D& view2D, float time, float delta,
-                            std::uint32_t frame) {
+                            std::uint32_t frame, bool replay) {
     if (render2D_) {
         render2D_->record(commands, view2D);
         return;
@@ -149,7 +149,7 @@ void ExperimentPass::record(VkCommandBuffer commands, const Camera& camera, cons
         std::memcpy(camera_.data, &uniforms, sizeof(uniforms));
         VK_CHECK(vmaFlushAllocation(gpu_.allocator, camera_.memory, 0, VK_WHOLE_SIZE));
     }
-    updateDescriptors();
+    if (!replay) updateDescriptors();
     const auto bindPoint = graphics_ ? VK_PIPELINE_BIND_POINT_GRAPHICS : VK_PIPELINE_BIND_POINT_COMPUTE;
     vkCmdBindPipeline(commands, bindPoint, pipeline_);
     vkCmdBindDescriptorSets(commands, bindPoint, pipelineLayout_, 0, 1, &descriptor_, 0, nullptr);

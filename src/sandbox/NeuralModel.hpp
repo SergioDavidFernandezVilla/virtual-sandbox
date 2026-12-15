@@ -15,6 +15,7 @@ struct NeuralModel {
     std::vector<DenseLayer> layers;
     std::array<float, 3> lower{-1,-1,0}, upper{1,1,0};
     std::uint32_t dtype = 1;
+    bool supportsSdf3D() const;
     bool supportsSdfTraining() const;
 };
 using ModelBytes = std::vector<std::byte>;

@@ -43,7 +43,7 @@ public:
         VkExtent2D scene, const GpuMesh* mesh, const SceneGpu* sceneGpu, SceneDocument* document);
     ~ExperimentPass();
 
-    void record(VkCommandBuffer commands, const Camera& camera, const Camera2D& view2D, float time, float delta, std::uint32_t frame);
+    void record(VkCommandBuffer commands, const Camera& camera, const Camera2D& view2D, float time, float delta, std::uint32_t frame, bool replay = false);
     void preserve(const ExperimentPass& previous);
     void replaceTexture(const TextureAsset& before, const TextureAsset& after);
     std::byte* paramData(const ParamMember& member) { return params_.data + member.offset; }

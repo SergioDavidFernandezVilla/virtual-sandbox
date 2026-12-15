@@ -2,6 +2,42 @@
 
 **All Release measurements on this page ran with `VK_LAYER_KHRONOS_validation` enabled and synchronization validation active.** The [Vulkan constructor](../src/rhi/VulkanContext.cpp) enables both in Release and Debug. A Release diagnostic run with `VK_LOADER_DEBUG=layer` exited with code `0`, and the loader printed `Insert instance layer "VK_LAYER_KHRONOS_validation"`. Timed runs disabled the loader's additional diagnostic logging.
 
+## Phase 6B
+
+Run `python -B tests/neural_3d_smoke.py build/release/virtualSandbox.exe` and repeat with Debug. These measurements use the Radeon 780M, a 27 → 32 → 32 → 1 SiLU MLP, four Fourier bands, h = 1/128 and 24,576 Adam steps at K = 8. The base learning rate is 0.003 with inverse step decay after 8,192 updates. GPU metrics use a fixed held-out batch. The independent FP64 audit uses seed 117, 4,096 surface points and 4,096 volume points. All rows had zero NaN and Inf counts.
+
+| Target | λ | Data MSE | Eikonal MSE | Surface MAE | Mean gradient norm | GPU mean absolute error | Independent mean absolute error |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Hollow torus | 0 | 0.00001529 | 0.023905 | 0.001507 | 0.979615 | 0.086876 | 0.068953 |
+| Hollow torus | 0.04 | 0.00004300 | 0.009384 | 0.004855 | 0.996223 | 0.046010 | 0.037117 |
+| glTF viewer cube | 0.04 | 0.00003273 | 0.005218 | 0.003442 | 0.984908 | 0.045460 | 0.046530 |
+
+The regularizer reduced the GPU mean absolute norm error by 47% while increasing surface MAE by 0.00335. Both CSG surface errors stayed below 0.01. The GPU gradient tests read the final sum after four workgroup partials for 14 weights and biases. Against central FP64 differences at δ = 1e−5 and 5e−6, maximum absolute and relative errors were 1.49e−8 and 7.16e−6 for λ = 0, and 5.36e−8 and 3.43e−5 for λ = 0.1.
+
+At 1,024 steps, K = 1, 4 and 8 gave identical metrics and SHA-256 `0876967b855c05c3bd551ed9f2c8d391d4cb02fcf27123f9c2e81d4b538e1d74` in both builds. The converged torus exports also matched across builds and after reload with zero learning rate.
+
+| Format | Bytes | Surface MAE | Independent gradient error | SHA-256 |
+|---|---:|---:|---:|---|
+| FP32 | 8,208 | 0.00485479 | 0.03711730 | `53bd1e449d25995732a1500ed839138fd7f87eec66cc76da62e4f56a97bab73f` |
+| FP16 | 4,432 | 0.00486460 | 0.03711618 | `420956e68fe6e2afe46e3e768955900d93108103359566605b073163bacaff16` |
+
+FP16 increased surface MAE by 0.00000981 and reduced independent gradient error by 0.00000112. The test limits increases to 0.001 and 0.005 respectively. The GPU mean absolute error after FP16 reload was 0.045991.
+
+### Adam throughput
+
+Run `python -B scripts/neural_3d_benchmark.py build/release/virtualSandbox.exe` on a visible 96 DPI desktop. The default Y slice at zero uses an 816×454 render target in both modes and a 1280×720 RmlUi window. The first 256 steps warm up the GPU. Each row covers the next 1,024 steps, giving 1,024, 256 or 128 measured frames. Steps/s uses the sum of host frame durations. GPU times span the submission including visualization. The CSV records memory every 30 frames. SyncVal reported zero errors in all six runs without VK_LAYER_ENABLES.
+
+| Mode | K | Steps/s | FPS | GPU p50 ms | GPU p95 ms | VRAM first/peak/last MiB | Double DOM updates |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Headless | 1 | 349.93 | 349.93 | 2.039 | 2.090 | 40/40/40 | — |
+| Headless | 4 | 971.66 | 242.91 | 2.687 | 3.657 | 40/40/40 | — |
+| Headless | 8 | 1377.17 | 172.15 | 3.974 | 5.094 | 40/40/40 | — |
+| RmlUi | 1 | 83.73 | 83.73 | 7.351 | 7.720 | 40/40/40 | 0 |
+| RmlUi | 4 | 266.65 | 66.66 | 10.132 | 10.195 | 40/40/40 | 0 |
+| RmlUi | 8 | 533.18 | 66.65 | 10.154 | 10.605 | 40/40/40 | 0 |
+
+`tests/editor_neural_3d.py` separately loads the 24,576-step export and runs short Play sessions at learning rate 0.00003 for the three diagnostic captures. The profiler shows the new session's steps. Ray marching and the four-sample error view cost more per pixel than the single-prediction slice used for the table.
+
 ## Phase 6A · Neural SDF 2D
 
 Run `python -B tests/neural_smoke.py build/release/virtualSandbox.exe` and repeat with Debug. The default 10→16→16→1 SiLU model starts from the same v1 payload in a v2 container. The spatial step is 1/128, the squared norm offset is 1e−8 and the learning rate is 0.01. Both configurations produced identical FP32 files after 1024 steps on the Radeon 780M. Reloading with a zero learning rate reproduced the trained image exactly. The regularized model SHA-256 was `722c7011856bed960f6535976b5627429ee4e650508316522ef85d77fab5bfc4`.

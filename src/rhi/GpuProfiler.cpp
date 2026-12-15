@@ -6,7 +6,7 @@
 namespace vsb {
 GpuProfiler::GpuProfiler(const VulkanContext& gpu, std::vector<std::string> names)
     : gpu_(gpu), names_(std::move(names)) {
-    if (names_.size() > std::numeric_limits<std::uint32_t>::max() / 2u)
+    if (names_.size() > std::numeric_limits<std::uint32_t>::max() / 2u - 42u)
         throw std::runtime_error("Too many passes for Vulkan timestamps");
     std::uint32_t familyCount = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(gpu.physical, &familyCount, nullptr);
@@ -18,7 +18,8 @@ GpuProfiler::GpuProfiler(const VulkanContext& gpu, std::vector<std::string> name
         VkPhysicalDeviceProperties props{};
         vkGetPhysicalDeviceProperties(gpu.physical, &props);
         tickMs_ = static_cast<double>(props.limits.timestampPeriod) * 1e-6;
-        capacity_ = std::max(64u, static_cast<std::uint32_t>(names_.size() * 2));
+        // Up to seven additional recordings of the six neural training passes.
+        capacity_ = std::max(64u, static_cast<std::uint32_t>((names_.size() + 42) * 2));
     }
 
     for (auto& slot : slots_) {
@@ -79,10 +80,11 @@ void GpuProfiler::collect(std::size_t frameSlot, Report& report) {
         };
         sample.total = duration(ticks.front(), ticks.back());
         for (std::size_t i = 0; i < slot.passes.size(); ++i)
-            sample.passes[slot.passes[i]] = duration(ticks[i * 2], ticks[i * 2 + 1]);
+            sample.passes[slot.passes[i]] += duration(ticks[i * 2], ticks[i * 2 + 1]);
     }
 
     for (const auto index : slot.passes) {
+        if (sample.executed[index]) continue;
         sample.executed[index] = true;
         auto& timing = report.passes[index];
         timing.totalMs += sample.passes[index];

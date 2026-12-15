@@ -192,12 +192,22 @@ Manifest readManifest(const std::filesystem::path& path, const SceneDocument* sc
                         (count && (it->second.count != count || !it->second.zero)))
                         invalid(*neural, std::string("Invalid neural buffer: ") + key);
                 };
+                const auto* profile = doc.get("neural_3d");
+                manifest.neural3D = profile != nullptr;
+                if (profile) {
+                    const auto& config = table(*profile);
+                    const auto target = string(field(config, "target"));
+                    if (target == "gltf")
+                        manifest.neuralMesh = relativeFile(manifest, field(config, "mesh"));
+                    else if (target != "csg") invalid(*profile, "Expected csg or gltf");
+                    check("dataset", 257 * 512 * 4);
+                }
                 check("weights", 0);
                 check("summary", 16);
                 check("settings", 4);
-                check("moments", 1000);
-                check("samples", 1344 * 80);
-                check("partials", 500 * 4);
+                check("moments", manifest.neural3D ? 4040 : 1000);
+                check("samples", manifest.neural3D ? 1280 * 160 : 1344 * 80);
+                check("partials", manifest.neural3D ? 8080 : 500 * 4);
                 check("ranges", 256 * 4);
                 const auto fieldImage = manifest.resources.find("field");
                 if (fieldImage == manifest.resources.end() || fieldImage->second.format != "r32f" ||
@@ -235,6 +245,20 @@ Manifest readManifest(const std::filesystem::path& path, const SceneDocument* sc
         if (!defined.contains("final"))
             invalid(passes, "At least one pass must write 'final'");
         compileGraph(manifest, sceneDocument);
+        if (manifest.neural3D) {
+            constexpr std::array order{"objective","forward","backward","reduce","optimizer","advance"};
+            if (manifest.graph.order.size() < order.size()) invalid(passes, "Missing training block");
+            for (size_t i=0; i<manifest.graph.order.size(); ++i) {
+                const auto& pass = manifest.passes[manifest.graph.order[i]];
+                // Repeated descriptors must stay bound to the same buffers throughout the submit.
+                const auto buffer = [&](const auto& key) { return manifest.buffers.contains(key); };
+                if ((i < order.size() && (pass.name != order[i] || pass.graphics || pass.once ||
+                     !std::ranges::all_of(pass.inputs, buffer) || !std::ranges::all_of(pass.outputs, buffer))) ||
+                    pass.training != (i > 0 && i < order.size()) ||
+                    std::find(pass.outputs.begin(),pass.outputs.end(),"dataset") != pass.outputs.end())
+                    invalid(passes, "Invalid 3D training sequence or dataset write");
+            }
+        }
         return manifest;
     } catch (const toml::parse_error& error) {
         throw ExperimentError({displayPath(path), error.source().begin.line,

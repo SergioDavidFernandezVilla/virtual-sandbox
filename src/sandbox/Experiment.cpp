@@ -2,6 +2,7 @@
 #include "core/Telemetry.hpp"
 #include "sandbox/EnvironmentMaps.hpp"
 #include <algorithm>
+#include <cstring>
 
 namespace vsb {
 namespace {
@@ -41,6 +42,7 @@ Experiment::Experiment(const VulkanContext& gpu, const Manifest& manifest, VkExt
           const TelemetrySpan load(telemetry, "resource_load", manifest.name);
           return GpuResources(gpu, manifest, draw, cache, previous ? &previous->resources_ : nullptr, forceAssets);
       }()), graph_(manifest.graph) {
+    neural3D_ = manifest.neural3D;
     if (manifest.neuralSdf) readback_ = std::make_unique<NeuralReadback>(gpu);
     for (const auto index : graph_.order) {
         const auto& spec = manifest.passes[index];
@@ -193,8 +195,19 @@ void Experiment::record(std::size_t slot, VkCommandBuffer commands, float delta,
         recordedFrame_ = static_cast<std::uint32_t>(simulationFrame_);
         recordedTime_ = headless ? static_cast<float>(simulationFrame_) * delta : time_;
     }
-    for (std::size_t position = 0; position < graph_.order.size(); ++position) {
-        const auto i = graph_.order[position];
+    bool replay = false;
+    unsigned repeat = 1;
+    if (neural3D_ && advance) {
+        const auto& objective = *passes[graph_.order.front()];
+        for (const auto& member : objective.layout.members)
+            if (member.name == "steps_per_frame" && member.kind == ParamKind::unsignedInteger) {
+                std::memcpy(&repeat, objective.paramData(member), sizeof(repeat));
+                repeat = std::clamp(repeat, 1u, 8u);
+            }
+    }
+    for (std::size_t position = 0; position < graph_.order.size();) {
+        const auto current = position++;
+        const auto i = graph_.order[current];
         const auto& pass = passes[i];
         // Initialize new resources once. Subsequent paused redraws read the existing simulation state.
         if (pass->training && !advance) continue;
@@ -207,10 +220,10 @@ void Experiment::record(std::size_t slot, VkCommandBuffer commands, float delta,
             label.pLabelName = pass->name.c_str();
             vkCmdBeginDebugUtilsLabelEXT(commands, &label);
         }
-        profiler.beginPass(slot, commands, position);
+        profiler.beginPass(slot, commands, current);
         const auto& uses = graph_.passes[i].uses;
         executor_.apply(commands, planner_.before(graph_, uses), resources_);
-        pass->record(commands, camera, view2D, recordedTime_, advance ? delta : 0.0f, recordedFrame_);
+        pass->record(commands, camera, view2D, recordedTime_, advance ? delta : 0.0f, recordedFrame_, replay);
         for (const auto& use : uses)
             if (use.resource == "final" && (use.use == rg::Use::color_write || use.use == rg::Use::storage_write))
                 premultipliedOutput_ = graph_.passes[i].type == "render_2d";
@@ -221,6 +234,11 @@ void Experiment::record(std::size_t slot, VkCommandBuffer commands, float delta,
         profiler.endPass(slot, commands);
         if (labelPass)
             vkCmdEndDebugUtilsLabelEXT(commands);
+        // Replay the validated objective..advance block with the same barrier planner.
+        if (neural3D_ && position == 6) {
+            replay = --repeat != 0;
+            if (replay) position = 0;
+        }
     }
     if (readback_) {
         const rg::UseOf use{"summary", rg::Use::transfer_src, rg::copy};

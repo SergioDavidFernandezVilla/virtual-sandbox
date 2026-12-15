@@ -32,7 +32,10 @@ float pullLoss(float y, float target) {
 }
 
 // One cooperative tile per workgroup. All lanes participate before bounds checks.
-groupshared float tile[500];
+#ifndef VSB_TILE_WORDS
+#define VSB_TILE_WORDS 500
+#endif
+groupshared float tile[VSB_TILE_WORDS];
 void stageWeights(StructuredBuffer<float> model, uint lane, uint lanes, uint base, uint count) {
     for (uint i = lane; i < count; i += lanes) tile[i] = model[base+i];
     GroupMemoryBarrierWithGroupSync();

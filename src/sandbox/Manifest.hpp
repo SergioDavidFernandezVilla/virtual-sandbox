@@ -95,7 +95,8 @@ struct Manifest {
     std::vector<PassSpec> passes;
     rg::Graph graph;
     bool pbrEnvironment = false;
-    bool neuralSdf = false;
+    bool neuralSdf = false, neural3D = false;
+    std::filesystem::path neuralMesh;
 };
 
 inline std::string depthResource(const PassSpec& pass) { return pass.graphics->depthTarget.empty() ? "@depth:" + pass.name : pass.graphics->depthTarget; }

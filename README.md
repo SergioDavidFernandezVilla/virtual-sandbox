@@ -64,6 +64,7 @@ Use `--config-dir` to isolate recent projects. Windowed composition keeps the ed
 | [`mrt_smoke`](experiments/mrt_smoke/experiment.toml) | Two graphics attachments combined in compute |
 | [`render_2d_smoke`](experiments/render_2d_smoke/scene.vsb.toml) | Compute heatmap, instanced SDF primitives, blending and layers |
 | [`pbr_showcase`](experiments/pbr_showcase/scene.vsb.toml) | Forward HDR shading, shadows, IBL, bloom and tone mapping |
+| [`neural_sdf_3d_train`](experiments/neural_sdf_3d_train/experiment.toml) | Tetrahedral Eikonal training on analytic CSG or a closed glTF mesh, diagnostic tracing and slices |
 | [`neural_sdf_train`](experiments/neural_sdf_train/experiment.toml) | GPU training of a 2D signed distance field and live isolines |
 
 ## Architecture
@@ -118,6 +119,16 @@ To keep the engine running, start `& $exe --headless --listen 127.0.0.1:7777` an
 
 The application stores local configuration in TOML. The experiments include their manifests and sample assets.
 
+### Neural SDF 3D
+
+Open `experiments/neural_sdf_3d_train/experiment.toml`. Set `objective.steps_per_frame` to 8 in Edit and press Play for eight Adam steps per frame. Use `objective.view_mode` 0 for the orbit preview, 1 for isolines or 2 for gradient error. Set `field.slice_axis` and `field.slice_pos` for either slice. See the [3D training contract](SANDBOX_SPEC.md#3d-training) and [measurements](docs/BENCHMARKS.md#phase-6b).
+
+The unmodified manifest runs one step per frame. For example, export a half-precision model with the following command.
+
+```powershell
+& $exe --run experiments/neural_sdf_3d_train/experiment.toml --headless --frames 24576 --save-model build/trained.vsbnn --model-dtype fp16
+```
+
 ## Tests and benchmarks
 
 ```powershell
@@ -132,13 +143,16 @@ python -B scripts/sync_arch_skill.py --check
 git diff --check
 ```
 
-CTest registers 46 tests per configuration, including CPU checks, real RML and RCSS document tests, MCP jobs and Vulkan render smoke tests. Run the five MCP scripts above for each executable. They require Python 3, PowerShell 7, Vulkan and loopback access.
+CTest registers 51 tests per configuration, including CPU checks, real RML and RCSS document tests, MCP jobs and Vulkan render smoke tests. Run the five MCP scripts above for each executable. They require Python 3, PowerShell 7, Vulkan and loopback access.
 
 For full GPU and interactive coverage use a visible Windows desktop at 100% scaling. Run these commands for each build with the matching `$exe` and a separate output directory.
 
 ```powershell
 python tests/pbr_smoke.py $exe build/checks/pbr
 python tests/neural_smoke.py $exe
+python -B tests/neural_3d_smoke.py $exe
+python -B tests/editor_neural_3d.py $exe
+python -B scripts/neural_3d_benchmark.py $exe
 python tests/editor_play.py $exe
 python tests/editor_visibility.py $exe
 python tests/editor_pbr.py $exe

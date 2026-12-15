@@ -1,0 +1,119 @@
+neural_sdf = true
+
+[neural_3d]
+target = "csg"
+
+[scene]
+name = "neural_sdf_3d_train"
+resolution = [320, 200]
+
+[scene.camera]
+pos = [1.1,1.35,1.85]
+target = [0.0,0.0,0.0]
+
+[buffers]
+dataset = { stride = 4, count = 526336 }
+weights = { stride = 4, init_file = "initial.vsbnn" }
+samples = { stride = 4, count = 204800 }
+partials = { stride = 4, count = 8080 }
+moments = { stride = 4, count = 4040 }
+ranges = { stride = 4, count = 1024 }
+summary = { stride = 4, count = 16 }
+settings = { stride = 4, count = 4 }
+
+[resources]
+field = { format = "r32f" }
+
+[[pass]]
+name = "objective"
+type = "compute"
+shader = "objective.slang"
+inputs = ["summary"]
+outputs = ["settings"]
+dispatch = [1,1,1]
+params = { lambda_eikonal = 0.04, eikonal_eps = 0.0078125, steps_per_frame = 1, view_mode = 1 }
+
+[[pass]]
+name = "forward"
+type = "compute"
+shader = "forward.slang"
+training = true
+inputs = ["weights","settings","dataset"]
+outputs = ["samples"]
+dispatch = [4,1,1]
+
+[[pass]]
+name = "backward"
+type = "compute"
+shader = "backward.slang"
+training = true
+inputs = ["weights","samples"]
+outputs = ["samples"]
+dispatch = [20,1,1]
+
+[[pass]]
+name = "reduce"
+type = "compute"
+shader = "reduce.slang"
+training = true
+inputs = ["samples"]
+outputs = ["partials"]
+dispatch = [2020,4,1]
+
+[[pass]]
+name = "optimizer"
+type = "compute"
+shader = "optimizer.slang"
+training = true
+inputs = ["partials","summary","weights","moments"]
+outputs = ["weights","moments","partials"]
+dispatch = [32,1,1]
+params = { learning_rate = 0.003 }
+
+[[pass]]
+name = "advance"
+type = "compute"
+shader = "advance.slang"
+training = true
+inputs = ["samples","summary"]
+outputs = ["summary"]
+dispatch = [1,1,1]
+
+[[pass]]
+name = "evaluate"
+type = "compute"
+shader = "evaluate.slang"
+inputs = ["weights","settings","dataset"]
+outputs = ["samples"]
+dispatch = [4,1,1]
+
+[[pass]]
+name = "field"
+type = "compute"
+shader = "field.slang"
+inputs = ["weights","settings"]
+params = { slice_axis = 1, slice_pos = 0.0 }
+outputs = ["field"]
+
+[[pass]]
+name = "range"
+type = "compute"
+shader = "range.slang"
+inputs = ["field"]
+outputs = ["ranges"]
+dispatch = [256,1,1]
+
+[[pass]]
+name = "metrics"
+type = "compute"
+shader = "metrics.slang"
+inputs = ["samples","partials","ranges","summary"]
+outputs = ["summary"]
+dispatch = [1,1,1]
+
+[[pass]]
+name = "render"
+type = "compute"
+shader = "render.slang"
+inputs = ["field","settings"]
+outputs = ["final"]

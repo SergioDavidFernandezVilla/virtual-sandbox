@@ -68,6 +68,7 @@ private:
     Boundary boundary();
     std::optional<Boundary> previous_;
     std::string previousJob_;
+    std::uint32_t jobStartStep_ = 0;
     std::vector<double> jobHostMs_, jobGpuMs_;
     std::optional<std::pair<RequestContext, std::string>> preview_;
     RenderJobs jobs_;

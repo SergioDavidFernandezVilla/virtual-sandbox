@@ -17,14 +17,15 @@ def reference(exe, model, mode):
                                     model, str(mode)], text=True)
 
 
-def check(exe, mode, root):
-    folder = root / "experiments/neural_sdf_train"
-    shutil.copytree(SOURCE, folder)
+def check(exe, mode, root, source_dir=SOURCE):
+    xyz = source_dir != SOURCE
+    folder = root / "experiments" / source_dir.name
+    shutil.copytree(source_dir, folder)
     shutil.copytree(ROOT / "shaders/lib", root / "shaders/lib")
     manifest = folder / "experiment.toml"
     weight = 0.1 if mode == "combined" else 0.0
-    source = manifest.read_text().replace("lambda_eikonal = 0.1", f"lambda_eikonal = {weight}")
-    source = source.replace("learning_rate = 0.01", "learning_rate = 0.0")
+    source = manifest.read_text().replace("lambda_eikonal = 0.04" if xyz else "lambda_eikonal = 0.1", f"lambda_eikonal = {weight}")
+    source = source.replace("learning_rate = 0.003" if xyz else "learning_rate = 0.01", "learning_rate = 0.0")
     manifest.write_text(source + """
 [[pass]]
 name = "audit"
@@ -51,13 +52,21 @@ void computeMain() {
     summary[12] = 1;
 """
     else:
-        values = reference(exe, folder / "initial.vsbnn", weight).splitlines()
+        if xyz:
+            values = subprocess.check_output([exe.with_name("virtualSandbox_3d_reference.exe"),
+                                              str(weight), folder / "initial.vsbnn"], text=True).splitlines()
+            assert len(values) == 14
+        else:
+            values = reference(exe, folder / "initial.vsbnn", weight).splitlines()
         shader += """
     float absolute = 0, relative = 0;
     uint failed = 0;
     for (uint k=0; k<500; ++k)
         if ((k>=497 || (k<192 && k%12>=10)) && partials[4*k]!=0) failed++;
 """
+        if xyz:
+            shader = shader.replace("k<500", "k<2020").replace("k>=497 || (k<192 && k%12>=10)",
+                                                               "k>=2017 || (k<896 && k%28>=27)")
         for line in values:
             i, expected = line.split()
             shader += f"""
@@ -65,8 +74,8 @@ void computeMain() {
         float g = partials[4*{i}], ref = {expected};
         float diff = abs(g-ref);
         absolute = max(absolute,diff);
-        relative = max(relative,diff/max(abs(ref),5e-5));
-        if (!isfinite(g) || diff>5e-5+0.005*abs(ref) || (abs(ref)>5e-5 && g*ref<=0))
+        relative = max(relative,diff/max(abs(ref),{1e-12 if xyz else 5e-5}));
+        if (!isfinite(g) || diff>{1e-6 if xyz else 5e-5}+0.005*abs(ref) || (abs(ref)>5e-5 && g*ref<=0))
             failed++;
     }}
 """
