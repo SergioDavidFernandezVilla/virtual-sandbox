@@ -11,6 +11,7 @@ struct FrameBenchmark {
     using Clock = std::chrono::steady_clock;
     struct Sample {
         rml::UiTimings ui;
+        double forward{}, shadow{};
         double cpu{}, draw{}, gpu{}, graph{}, slot{}, acquire{}, submit{}, present{}, wait{}, record{};
         VkExtent2D window{}, image{};
         int mode = -1;
@@ -45,7 +46,7 @@ struct FrameBenchmark {
         std::ofstream out(pathFromText(path));
         out.exceptions(std::ios::failbit | std::ios::badbit);
         out << "cpu,draw,gpu,graph,slot,acquire,submit,present,wait,record,panels,refresh,layout,update,"
-               "second,geometry,updates,reasons,width,height,w,h,mode,play,executed,step,vram,rss\n";
+               "second,geometry,updates,reasons,width,height,w,h,mode,play,executed,step,vram,rss,neural_forward,neural_shadow\n";
         for (const auto& s : samples) {
             const auto& ui = s.ui;
             out << s.cpu << ',' << s.draw << ',' << s.gpu << ',' << s.graph << ',' << s.slot << ','
@@ -53,7 +54,7 @@ struct FrameBenchmark {
                 << ui.panels << ',' << ui.refresh << ',' << ui.layout << ',' << ui.update << ',' << ui.second
                 << ',' << ui.geometry << ',' << ui.updates << ',' << ui.fitReasons << ',' << s.window.width
                 << ',' << s.window.height << ',' << s.image.width << ',' << s.image.height << ',' << s.mode
-                << ',' << s.play << ',' << s.executed << ',' << s.step << ',' << s.vram << ',' << s.rss << '\n';
+                << ',' << s.play << ',' << s.executed << ',' << s.step << ',' << s.vram << ',' << s.rss << ',' << s.forward << ',' << s.shadow << '\n';
         }
         out.close();
     }

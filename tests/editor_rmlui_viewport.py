@@ -46,7 +46,7 @@ def exercise(win, client, assets, out, neural):
         wait(lambda: win.node("hub-results")["text"],
              lambda text: name in text and "ecs_scene" not in text)
         entry = next(k for k, v in win.dom()["elements"].items()
-                     if k.startswith("entry-") and name in v["text"])
+                     if k.startswith("entry-") and name in map(str.strip, v["text"].split("/")))
         win.click(entry)
         win.ready()
 

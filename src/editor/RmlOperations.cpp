@@ -69,6 +69,12 @@ void RmlEditor::operations(Panels &p) {
             button("flip-y", "Flip Y");
             button("remove-sprite", "Remove Sprite");
         }
+        if (item.neural) {
+            button("models", item.neural->model);
+            button("neural-visible", item.neural->visible ? "Visible" : "Hidden");
+            button("neural-shadow", item.neural->shadows ? "Cast shadows: on" : "Cast shadows: off");
+            button("remove-neural", "Remove Neural SDF");
+        }
         if (item.mesh) {
             button("models", item.mesh->mesh);
             button("mesh-visible", item.mesh->visible ? "Visible" : "Hidden");
@@ -87,7 +93,11 @@ void RmlEditor::operations(Panels &p) {
             if (!compatible(exp, kind))
                 continue;
             auto name = pathText(file);
-            if (kind == AssetKind::model && exp.sceneGpu()) {
+            if (kind == AssetKind::neural && exp.sceneGpu() && exp.sceneGpu()->materialLayout()) {
+                choice("create", "instantiate", "Neural SDF / " + name, name);
+                if (!item.mesh && !item.sprite2D)
+                    choice(item.neural ? "models" : "add", "assign", "Neural SDF / " + name, name);
+            } else if (kind == AssetKind::model && exp.sceneGpu()) {
                 choice("create", "instantiate", "Mesh / " + name, name);
                 choice(item.mesh ? "models" : "add", "assign", "Mesh / " + name, name);
             } else if (kind == AssetKind::texture)
@@ -144,6 +154,13 @@ void RmlEditor::operation(const Edit &event) {
         bus.execute(SetLight{id, LightEdit{}});
     if (op == "remove-light")
         bus.execute(SetLight{id, {}});
+    if (op == "remove-neural") bus.execute(SetNeural{id, {}});
+    if (op == "neural-visible" || op == "neural-shadow") {
+        auto n = doc.scene.entity(id).neural.value();
+        if (op == "neural-shadow") n.shadows = !n.shadows;
+        else n.visible = !n.visible;
+        bus.execute(SetNeural{id, n});
+    }
     if (op == "remove-mesh")
         bus.execute(SetMesh{id, {}});
     if (op == "remove-sprite")

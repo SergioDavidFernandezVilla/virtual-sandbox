@@ -135,7 +135,22 @@ Widths must be 1–128 and adjacent layers must agree. Keep raw inputs first, th
 
 The top-level `neural_sdf = true` profile uses the [example buffer sizes and bindings](experiments/neural_sdf_train/experiment.toml), two Fourier bands, a 10→16→16→1 SiLU network with linear output and a full-size R32F field. Mark only training compute passes with `training = true`. They run once per advancing frame, including headless jobs. Evaluation, summary and rendering can refresh in Edit and Paused. Loading via headless MCP evaluates step zero. Data MSE D covers 256 centers of a 16×16 grid in [−1,1]² plus 64 points on the zero contour of the circle centered at (0.13, −0.09) with radius 0.56. The Eikonal penalty E averages (n−1)² over 256 stratified points within [−1+h,1−h]². The first step and evaluation use cell centers. Subsequent training steps jitter each cell using a deterministic integer hash seeded with 6 and indexed by step and axis. For each axis i, gᵢ = (f(x+h eᵢ) − f(x−h eᵢ))/(2h) and n = sqrt(dot(g,g)+1e−8). Total loss is D + lambda_eikonal × E. Evaluation always reports both components, including for a zero coefficient.
 
-#### 3D training
+#### Neural PBR surfaces
+
+Use the [scene](experiments/neural_pbr_showcase/scene.vsb.toml) and [Forward HDR pipeline](experiments/neural_pbr_showcase/pipeline.toml) together. Render a neural surface on a separate entity from a mesh or Sprite2D.
+
+~~~toml
+[[entity]]
+id = "ring"
+neural_sdf = { model = "torus.vsbnn", visible = true, max_steps = 64, hit_epsilon = 0.003, step_relaxation = 0.75, cast_shadows = true }
+material = { base_color = [0.92, 0.32, 0.095, 1.0], metallic = 0.72, roughness = 0.26, ao = 1.0, emissive = [0.0, 0.0, 0.0] }
+~~~
+
+Resolve `model` relative to the source scene. The component accepts CRC-checked VSBN v2 3D FP16 or FP32 with the four-band 27→32→32→1 SiLU profile and domain [−1,1]³. Tracing defaults are shown above. Use 1–512 steps, local epsilon and relaxation in (0,1], and AO in [0,1]. Material defaults are opaque white, metallic 0, roughness 0.5, AO 1 and zero emission. The shadow budget is min(max_steps, 40). Hidden surfaces skip rendering and picking.
+
+`get_state(include_scene=true)` includes a flat `neural_sdf` object with these properties and material factors. In a `scene_command` batch, pass this object to `create` or replace it with `set_neural_sdf` and the entity ID. Pass null to the latter to remove the component. Use the complete object to preserve unspecified factors. Existing undo, redo, save and Play restrictions apply.
+
+### 3D training
 
 The [XYZ example](experiments/neural_sdf_3d_train/experiment.toml) adds `[neural_3d]` to `neural_sdf = true`. Use `target = "csg"` for a hollow torus. For a closed triangle mesh replace that table with the following.
 

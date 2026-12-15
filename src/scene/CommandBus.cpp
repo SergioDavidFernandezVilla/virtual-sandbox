@@ -12,6 +12,7 @@ std::string_view commandLabel(const SceneOp& op) {
         if constexpr (std::is_same_v<T, ReparentEntity>) return "Reparent Entity";
         if constexpr (std::is_same_v<T, SetTransform>) return "Transform";
         if constexpr (std::is_same_v<T, SetMetadata>) return "Rename Entity";
+        if constexpr (std::is_same_v<T, SetNeural>) return "Edit Neural SDF";
         if constexpr (std::is_same_v<T, SetSprite2D>) return value.value ? "Edit Sprite2D" : "Remove Sprite2D";
         if constexpr (std::is_same_v<T, SetMesh>) return value.value ? "Edit Mesh" : "Remove Mesh";
         if constexpr (std::is_same_v<T, SetLight>) return value.value ? "Edit Light" : "Remove Light";
@@ -38,6 +39,7 @@ CommandBus::Change CommandBus::perform(const SceneOp& op) {
                 next.identity.id = scene_.availableId();
             if (next.identity.name.empty())
                 next.identity.name = next.identity.id;
+            if (next.neural && validateNeural_) validateNeural_(next.neural->model);
             if (next.mesh && validateMesh_)
                 validateMesh_(next.mesh->mesh);
             if (next.sprite2D && validateSprite_)
@@ -68,6 +70,9 @@ CommandBus::Change CommandBus::perform(const SceneOp& op) {
                 next.sprite2D = request.value;
                 if (next.sprite2D && validateSprite_)
                     validateSprite_(*next.sprite2D);
+            } else if constexpr (std::is_same_v<T, SetNeural>) {
+                next.neural = request.value;
+                if (next.neural && validateNeural_) validateNeural_(next.neural->model);
             } else if constexpr (std::is_same_v<T, SetMesh>) {
                 if (request.value) {
                     auto mesh = next.mesh.value_or(MeshComponent{});
@@ -152,6 +157,7 @@ void CommandBus::commit(Entry entry) {
 void CommandBus::prepareHistory(const Entry& entry, bool undoing) {
     for (const auto& change : entry.changes)
         for (const auto& entity : undoing ? change.before : change.after) {
+            if (entity.neural && validateNeural_) validateNeural_(entity.neural->model);
             if (entity.mesh && validateMesh_)
                 validateMesh_(entity.mesh->mesh);
             if (entity.sprite2D && validateSprite_)
@@ -203,6 +209,10 @@ void CommandBus::preview(PreviewSource source, const std::string& id, const Tran
 
 void CommandBus::preview(PreviewSource source, const SetSprite2D& edit) {
     previewEdit(source, edit.id, edit, "Edit Sprite2D");
+}
+
+void CommandBus::preview(PreviewSource source, const SetNeural& edit) {
+    previewEdit(source, edit.id, edit, "Edit Neural SDF");
 }
 
 void CommandBus::preview(PreviewSource source, const SetMesh& edit) {

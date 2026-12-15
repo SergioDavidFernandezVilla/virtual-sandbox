@@ -137,11 +137,15 @@ const GpuImage& RmlVulkanRenderInterface::compose(VkCommandBuffer cmd, const Gpu
     const auto push = [&](Matrices matrices) {
         vkCmdPushConstants(cmd, overlayLayout_, stages, 0, sizeof(matrices), matrices.data());
     };
-    if (!guides.mesh.empty()) {
+    if (!guides.mesh.empty() || !guides.neural.empty()) {
         beginLayer(cmd, slot.mask, depth);
-        bind(p.mask);
-        push({guides.vp, guides.world});
-        experiment.sceneGpu()->mesh(guides.mesh).draw(cmd);
+        if (!guides.neural.empty()) {
+            for (auto& pass : experiment.passes) pass->recordSurface(cmd, guides.neural);
+        } else {
+            bind(p.mask);
+            push({guides.vp, guides.world});
+            experiment.sceneGpu()->mesh(guides.mesh).draw(cmd);
+        }
         endLayer(cmd, slot.mask);
     }
     beginLayer(cmd, slot.color, depth);
@@ -152,7 +156,7 @@ const GpuImage& RmlVulkanRenderInterface::compose(VkCommandBuffer cmd, const Gpu
         push({glm::inverse(guides.vp), guides.vp});
         vkCmdDraw(cmd, 3, 1, 0, 0);
     }
-    if (!guides.mesh.empty()) {
+    if (!guides.mesh.empty() || !guides.neural.empty()) {
         bind(p.outline, slot.silhouette);
         vkCmdDraw(cmd, 3, 1, 0, 0);
     }

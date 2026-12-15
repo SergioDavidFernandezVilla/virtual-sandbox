@@ -35,7 +35,11 @@ void assign(SceneEditor &editor, const fs::path &path, bool create) {
         throw std::invalid_argument("Cannot make a scene-relative reference");
     const auto model = assetKind(path) == AssetKind::model;
     auto item = create ? SceneEntity{} : doc.scene.entity(editor.selected);
-    if (model) {
+    const bool neural = assetKind(path) == AssetKind::neural;
+    if (neural) {
+        if (!item.neural) item.neural.emplace();
+        item.neural->model = relative;
+    } else if (model) {
         if (!item.mesh)
             item.mesh.emplace();
         item.mesh->mesh = relative;
@@ -50,6 +54,8 @@ void assign(SceneEditor &editor, const fs::path &path, bool create) {
     if (create) {
         item.identity.name = pathText(path.stem());
         editor.select(doc.commands.execute(CreateEntity{item}).front());
+    } else if (neural) {
+        doc.commands.execute(SetNeural{editor.selected, item.neural});
     } else if (model) {
         doc.commands.execute(SetMesh{editor.selected, MeshEdit{relative, {}, {}}});
     } else {
@@ -57,7 +63,7 @@ void assign(SceneEditor &editor, const fs::path &path, bool create) {
     }
 }
 bool compatible(const Experiment &experiment, AssetKind kind) {
-    return kind == AssetKind::model ||
+    return kind == AssetKind::model || kind == AssetKind::neural ||
            (kind == AssetKind::texture &&
             std::ranges::any_of(experiment.graph().passes, [](const auto &p) { return p.type == "render_2d"; }));
 }

@@ -92,6 +92,16 @@ struct Camera2D {
     bool operator==(const Camera2D&) const = default;
 };
 
+struct NeuralSdfComponent {
+    std::string model;
+    int maxSteps = 64;
+    float epsilon = .003f, relaxation = .75f;
+    bool shadows = true, visible = true;
+    float ao = 1;
+    PbrMaterial material{};
+    bool operator==(const NeuralSdfComponent&) const = default;
+};
+
 struct SceneEntity {
     IdComponent identity;
     std::string parent;
@@ -99,6 +109,7 @@ struct SceneEntity {
     std::optional<MeshComponent> mesh;
     std::optional<LightComponent> light;
     std::optional<Sprite2DComponent> sprite2D{};
+    std::optional<NeuralSdfComponent> neural{};
     bool operator==(const SceneEntity&) const = default;
 };
 

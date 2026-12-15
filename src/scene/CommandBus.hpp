@@ -40,6 +40,8 @@ public:
     void bindRenderSettings(RenderSettings& settings) { renderSettings_ = &settings; }
     void cancelPreview();
     void cancelPreview(PreviewSource source);
+    void preview(PreviewSource source, const SetNeural& edit);
+    void validateNeural(std::function<void(const std::string&)> fn) { validateNeural_ = std::move(fn); }
     void validateMesh(std::function<void(const std::string&)> validate) { validateMesh_ = std::move(validate); }
 
 private:
@@ -72,6 +74,6 @@ private:
     std::optional<Entry> session_;
     RenderSettings* renderSettings_ = nullptr;
     std::optional<std::pair<PreviewSource, RenderSettings>> renderPreview_;
-    std::function<void(const std::string&)> validateMesh_;
+    std::function<void(const std::string&)> validateMesh_, validateNeural_;
 };
 }

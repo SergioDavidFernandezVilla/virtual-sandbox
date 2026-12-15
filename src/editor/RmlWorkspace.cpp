@@ -107,6 +107,10 @@ void RmlEditor::apply(const Edit& e) {
             auto entity = doc->scene.entity(e.id);
             BatchCommand batch;
             bool shown = (entity.mesh && entity.mesh->visible) || (entity.sprite2D && entity.sprite2D->visible);
+            if (auto n = entity.neural) {
+                n->visible = !n->visible;
+                batch.push_back(SetNeural{e.id, n});
+            }
             if (entity.mesh)
                 batch.push_back(SetMesh{e.id, MeshEdit{{}, {}, !shown}});
             if (auto sprite = entity.sprite2D) {
@@ -191,8 +195,8 @@ Panels RmlEditor::panels(const TcpStatus* listener, bool mcp) {
         for (auto& id : doc->scene.orderedIds()) {
             auto e = doc->scene.entity(id);
             p.tree.push_back({id, e.identity.name, e.parent,
-                              e.mesh || e.sprite2D
-                                  ? int((e.mesh && e.mesh->visible) || (e.sprite2D && e.sprite2D->visible))
+                              e.mesh || e.sprite2D || e.neural
+                                  ? int((e.neural && e.neural->visible) || (e.mesh && e.mesh->visible) || (e.sprite2D && e.sprite2D->visible))
                                   : -1});
         }
     } else {
@@ -210,6 +214,10 @@ Panels RmlEditor::panels(const TcpStatus* listener, bool mcp) {
         for (auto& pass : frame.passes)
             if (pass.executed)
                 p.passes.emplace_back(pass.name, pass.ms);
+        if (exp.sceneGpu() && !exp.sceneGpu()->surfaces.empty())
+            std::stable_partition(p.passes.begin(), p.passes.end(), [](const auto& item) {
+                return item.first == "neural_shadow" || item.first == "neural_forward";
+            });
     }
     if (auto m = exp.metrics) {
         p.neural = true;

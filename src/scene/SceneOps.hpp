@@ -25,10 +25,11 @@ struct LightEdit {
     std::optional<bool> castsShadow = {};
     std::optional<float> shadowBias = {}, normalBias = {};
 };
+struct SetNeural { std::string id; std::optional<NeuralSdfComponent> value; };
 struct SetMesh { std::string id; std::optional<MeshEdit> value; };
 struct SetLight { std::string id; std::optional<LightEdit> value; };
 
-using SceneOp = std::variant<CreateEntity, DeleteEntity, ReparentEntity, SetTransform, SetMetadata, SetMesh, SetLight, SetSprite2D>;
+using SceneOp = std::variant<CreateEntity, DeleteEntity, ReparentEntity, SetTransform, SetMetadata, SetMesh, SetLight, SetSprite2D, SetNeural>;
 using BatchCommand = std::vector<SceneOp>;
 class Scene;
 BatchCommand duplicateSubtree(const Scene& scene, const std::string& root);

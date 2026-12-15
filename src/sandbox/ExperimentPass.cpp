@@ -159,6 +159,7 @@ void ExperimentPass::record(VkCommandBuffer commands, const Camera& camera, cons
             vkCmdPushConstants(commands, pipelineLayout_, layout.pushStages, 0, layout.pushBytes, &globals);
     };
     if (graphics_) {
+        if (layout.materialBindings && !scene_->surfaces.empty()) depthAttachment_->preserveDepth = true;
         beginGraphics(commands, colors_, depthAttachment_, *graphics_, extent_);
         if (skyPipeline_) {
             vkCmdBindPipeline(commands, bindPoint, skyPipeline_);
@@ -178,6 +179,30 @@ void ExperimentPass::record(VkCommandBuffer commands, const Camera& camera, cons
                     draw(item);
                 else if (transparentPipeline_)
                     blended.push_back(&item);
+            }
+            if (!scene_->surfaces.empty()) {
+                // Some drivers defer timestamps inside dynamic rendering until EndRendering.
+                const auto split = [&](bool start) {
+                    vkCmdEndRendering(commands);
+                    VkMemoryBarrier2 barrier{};
+                    barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+                    barrier.srcStageMask = barrier.dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT |
+                        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+                    barrier.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+                    barrier.dstAccessMask = barrier.srcAccessMask | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
+                        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+                    VkDependencyInfo dep{};
+                    dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+                    dep.memoryBarrierCount = 1;
+                    dep.pMemoryBarriers = &barrier;
+                    vkCmdPipelineBarrier2(commands, &dep);
+                    surfaceTiming(start);
+                    beginGraphics(commands, colors_, depthAttachment_, *graphics_, extent_, true);
+                };
+                if (surfaceTiming) split(true);
+                recordSurface(commands);
+                if (surfaceTiming && !blended.empty()) split(false);
+                vkCmdBindDescriptorSets(commands, bindPoint, pipelineLayout_, 0, 1, &descriptor_, 0, nullptr);
             }
             if (!blended.empty()) {
                 const auto view = camera.uniforms(static_cast<float>(extent_.width) / static_cast<float>(extent_.height)).view;

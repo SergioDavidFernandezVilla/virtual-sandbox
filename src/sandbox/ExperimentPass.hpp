@@ -44,6 +44,8 @@ public:
     ~ExperimentPass();
 
     void record(VkCommandBuffer commands, const Camera& camera, const Camera2D& view2D, float time, float delta, std::uint32_t frame, bool replay = false);
+    std::function<void(bool)> surfaceTiming;
+    void recordSurface(VkCommandBuffer commands, const std::string& selection = {});
     void preserve(const ExperimentPass& previous);
     void replaceTexture(const TextureAsset& before, const TextureAsset& after);
     std::byte* paramData(const ParamMember& member) { return params_.data + member.offset; }
@@ -56,6 +58,7 @@ public:
     bool once, training;
     bool writesSimulationState() const { return writesSimulationState_; }
     const std::vector<ResourceUse>& bindings() const { return uses_; }
+    bool shadowOnly() const { return colors_.empty(); }
     GpuImage* depthImage() const { return depthAttachment_; }
 
 private:
@@ -68,6 +71,12 @@ private:
     const VulkanContext& gpu_;
     VkExtent2D extent_{};
     std::array<std::uint32_t, 3> groups_{};
+    VkDescriptorSetLayout sceneLayout_{}, surfaceLayout_{};
+    VkPipelineLayout surfacePipelineLayout_{};
+    VkDescriptorSet surfaceSet_{};
+    std::array<VkPipeline, 4> surfacePipelines_{};
+    void createSurfaceLayout();
+    VkPipeline surfacePipeline(bool inside, bool mask);
     VkDescriptorSet descriptor_ = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE, skyPipeline_ = VK_NULL_HANDLE, transparentPipeline_ = VK_NULL_HANDLE;

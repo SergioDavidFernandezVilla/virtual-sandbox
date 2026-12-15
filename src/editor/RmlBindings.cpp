@@ -43,20 +43,31 @@ void entityFields(std::vector<Field> &fields, SceneEditor &editor, const Edit *c
         t.scale = xyz;
         bus.preview(source, id, t);
     }
-    if (e.mesh) {
-        auto m = e.mesh->material;
+    if (e.mesh || e.neural) {
+        auto m = e.mesh ? e.mesh->material : e.neural->material;
+        if (e.neural) {
+            auto n = *e.neural;
+            if (field({"Neural SDF", "neural-steps", "Max steps", {double(n.maxSteps)}, 1, 1, 1, 512}))
+                n.maxSteps = int(v[0]);
+            if (field({"Neural SDF", "neural-epsilon", "Hit epsilon", {n.epsilon}, 1, .0001, .00001, 1}))
+                n.epsilon = xyz.x;
+            if (field({"Neural SDF", "neural-relaxation", "Step relaxation", {n.relaxation}, 1, .01, .01, 1}))
+                n.relaxation = xyz.x;
+            if (field({"Neural SDF", "neural-ao", "AO", {n.ao}, 1, .01, 0, 1})) n.ao = xyz.x;
+            if (n != *e.neural) bus.preview(source, SetNeural{id, n});
+        }
         auto group = "PBR Material";
         bool changed = false;
-        if (field({group, "pbr-albedo", "Albedo", values(m.baseColor.value_or(e.mesh->base_color)), 4, .005, 0, 1,
+        if (field({group, "pbr-albedo", "Albedo", values(m.baseColor.value_or(e.mesh ? e.mesh->base_color : glm::vec4(1))), 4, .005, 0, 1,
                    true})) {
             m.baseColor = rgba;
             changed = true;
         }
-        if (field({group, "pbr-metallic", "Metallic", {m.metallic.value_or(1)}, 1, .005, 0, 1})) {
+        if (field({group, "pbr-metallic", "Metallic", {m.metallic.value_or(e.mesh ? 1.f : 0.f)}, 1, .005, 0, 1})) {
             m.metallic = xyz.x;
             changed = true;
         }
-        if (field({group, "pbr-roughness", "Roughness", {m.roughness.value_or(1)}, 1, .005, 0, 1})) {
+        if (field({group, "pbr-roughness", "Roughness", {m.roughness.value_or(e.mesh ? 1.f : .5f)}, 1, .005, 0, 1})) {
             m.roughness = xyz.x;
             changed = true;
         }
@@ -65,9 +76,12 @@ void entityFields(std::vector<Field> &fields, SceneEditor &editor, const Edit *c
             m.emissive = xyz;
             changed = true;
         }
-        if (field({"PBR Material", "mesh-color", "Base color", values(e.mesh->base_color), 4, .005, 0, 1, true}))
+        if (e.mesh && field({"PBR Material", "mesh-color", "Base color", values(e.mesh->base_color), 4, .005, 0, 1, true}))
             bus.preview(source, SetMesh{id, MeshEdit{{}, rgba, {}}});
-        if (changed)
+        if (changed && e.neural) {
+            e.neural->material = m;
+            bus.preview(source, SetNeural{id, e.neural});
+        } else if (changed)
             bus.preview(source, SetMesh{id, MeshEdit{{}, {}, {}, m}});
     }
     if (e.light) {

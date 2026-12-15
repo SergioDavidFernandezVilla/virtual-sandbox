@@ -49,12 +49,16 @@ SceneGpu::SceneGpu(const VulkanContext& gpu, const Manifest& pipeline, SceneDocu
         break;
     }
     for (const auto& id : scene.scene.orderedIds()) {
+        if (const auto n = scene.scene.entity(id).neural) prepareNeural(n->model);
         if (const auto mesh = scene.scene.entity(id).mesh)
             prepareMesh(mesh->mesh);
     }
 }
 
 SceneGpu::~SceneGpu() {
+    for (auto& entry : retired_) for (auto& buffer : entry.second) release(buffer);
+    release(instances_);
+    release(weights_);
     release(pbr_);
     release(lights_);
     release(objects_);
@@ -122,7 +126,7 @@ void SceneGpu::upload(Buffer& buffer, const void* data, VkDeviceSize bytes) {
     VK_CHECK(vmaFlushAllocation(gpu_.allocator, buffer.allocation, 0, bytes));
 }
 
-void SceneGpu::prepareFrame() {
+void SceneGpu::prepareFrame(const CameraUBO& camera, size_t slot) {
     auto& scene = document_.scene;
     scene.update_world_transforms();
     GpuSceneLights frameLights{};
@@ -136,6 +140,7 @@ void SceneGpu::prepareFrame() {
     header.sun.w = render.environmentIntensity;
     std::uint32_t count = 0;
     std::vector<GpuSceneObject> frameObjects;
+    bool neuralVisible = false;
     draws_.clear();
     pbrDraws_.clear();
     std::uint32_t index = 0;
@@ -153,6 +158,10 @@ void SceneGpu::prepareFrame() {
             }
             frameLights[count++] = {{position, point ? 1.0f : 0.0f}, {light->color, light->intensity},
                                     {light->range, 0, 0, 0}};
+        }
+        if (entity.neural && entity.neural->visible) {
+            neuralVisible = true;
+            expandBounds(worldBounds, {glm::vec3(-1),glm::vec3(1)}, transform.world_matrix);
         }
         if (const auto& mesh = entity.mesh; mesh && mesh->visible) {
             draws_.push_back(meshes_.at(mesh->mesh).get());
@@ -195,8 +204,9 @@ void SceneGpu::prepareFrame() {
     upload(objects_, frameObjects.data(), objectBytes_);
     upload(lights_, frameLights.data(), sizeof(frameLights));
     if (shadowResolution_) {
-        if (!sunId.empty() && !draws_.empty())
+        if (!sunId.empty() && (!draws_.empty() || neuralVisible))
             header.lightSpace = directionalLightSpace(glm::vec3(header.sun), worldBounds, shadowResolution_);
+        prepareSurfaces(camera, slot, header.lightSpace, sunId.empty() ? glm::vec4(0) : header.sun, count);
         pbrBytes_ = sizeof(header) + factors.size() * sizeof(PbrFactors);
         if (pbrBytes_ > pbr_.bytes) {
             auto next = allocate(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, pbrBytes_);

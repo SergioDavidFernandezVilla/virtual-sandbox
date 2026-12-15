@@ -1,6 +1,7 @@
 #pragma once
 #include "scene/Components.hpp"
 #include <memory>
+#include <functional>
 #include <map>
 #include <cstdint>
 #include <string_view>
@@ -33,8 +34,9 @@ public:
     void reparent(const std::string& child, const std::string& parent, bool keepWorld = false);
     void update_world_transforms();
     void setBounds(const std::string& mesh, SceneBounds bounds);
+    using Refine = std::function<float(const NeuralSdfComponent&, glm::vec3, glm::vec3, float)>;
     std::optional<std::string> pick_entity(glm::vec3 origin, glm::vec3 direction,
-                                           const PickMeshes* meshes = nullptr);
+                                           const PickMeshes* meshes = nullptr, const Refine& refine = {});
     std::size_t revision() const;
 
 private:

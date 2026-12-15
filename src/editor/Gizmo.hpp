@@ -38,7 +38,7 @@ struct Interaction {
 struct Guides {
     std::vector<HandleVertex> vertices;
     glm::mat4 vp{1}, world{1};
-    std::string mesh;
+    std::string mesh, neural;
     bool flat = false;
     int build(const Gizmo&, glm::vec2 pointer, int active, const Sprite2DComponent* sprite = nullptr);
 };

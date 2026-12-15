@@ -103,11 +103,22 @@ SceneEntity readEntity(const toml::node& node) {
     if (fields.contains("mesh"))
         entity.mesh = MeshComponent{field(fields, "mesh", std::string{}), vector<4>(fields, "color", glm::vec4{1}),
                                     field(fields, "visible", true)};
+    if (const auto* neural = fields.get("neural_sdf")) {
+        const auto& t = table(*neural);
+        auto& n = entity.neural.emplace();
+        n.model = field(t, "model", std::string{});
+        n.maxSteps = field(t, "max_steps", 64);
+        n.epsilon = field(t, "hit_epsilon", n.epsilon);
+        n.relaxation = field(t, "step_relaxation", n.relaxation);
+        n.shadows = field(t, "cast_shadows", true);
+        n.visible = field(t, "visible", true);
+    }
     if (const auto* material = fields.get("material")) {
-        if (!entity.mesh)
+        if (!entity.mesh && !entity.neural)
             invalid(*material, "Material requires a mesh");
         const auto& properties = table(*material);
-        auto& pbr = entity.mesh->material;
+        if (entity.neural) entity.neural->ao = field(properties, "ao", 1.f);
+        auto& pbr = entity.neural ? entity.neural->material : entity.mesh->material;
         if (properties.contains("base_color"))
             pbr.baseColor = vector<4>(properties, "base_color", glm::vec4(1));
         if (properties.contains("metallic"))
