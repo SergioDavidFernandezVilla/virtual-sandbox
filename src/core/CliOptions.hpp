@@ -22,6 +22,7 @@ struct CliOptions {
     std::uint32_t height = 720;
     std::uint32_t frames = 0;
     std::filesystem::path output;
+    std::filesystem::path saveModel;
     std::filesystem::path report;
     std::filesystem::path experiment;
     std::filesystem::path project;

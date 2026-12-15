@@ -115,6 +115,8 @@ void parseCli(int argc, char** argv, CliOptions& options) {
             options.height = positive(value(), flag, std::numeric_limits<int>::max());
             options.heightSpecified = true;
         }
+        else if (flag == "--save-model")
+            options.saveModel = pathFromText(value());
         else if (flag == "--out")
             options.output = pathFromText(value());
         else if (flag == "--report")
@@ -128,6 +130,9 @@ void parseCli(int argc, char** argv, CliOptions& options) {
         throw std::runtime_error("--mcp, --listen and --mcp-attach are mutually exclusive");
     if (options.fallbackHeadless && !options.attach)
         throw std::runtime_error("--fallback-headless requires --mcp-attach");
+    if (!options.saveModel.empty() && (!options.headless || options.experiment.empty() || options.mcp ||
+        options.listen || options.attach || options.saveModel.extension() != ".vsbnn"))
+        throw std::runtime_error("--save-model requires --headless --run and a .vsbnn destination");
     if (options.headless && options.frames == 0)
         options.frames = 1;
     if (!options.headless && !options.output.empty())

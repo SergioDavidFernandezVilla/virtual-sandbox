@@ -95,7 +95,7 @@ add_library(vsb_experiment STATIC
     src/core/Report.cpp src/core/LogBuffer.cpp
     src/rhi/VulkanContext.cpp src/rhi/ImageUtils.cpp src/rhi/Frame.cpp src/rhi/GpuProfiler.cpp src/rhi/RenderGraphExecutor.cpp src/rhi/NeuralReadback.cpp
     src/sandbox/ShaderCompiler.cpp src/sandbox/SpriteAssets.cpp src/sandbox/ShaderReflection.cpp
-    src/sandbox/Experiment.cpp src/sandbox/SandboxRuntime.cpp src/sandbox/SandboxPlayback.cpp
+    src/sandbox/Experiment.cpp src/sandbox/ModelExport.cpp src/sandbox/SandboxRuntime.cpp src/sandbox/SandboxPlayback.cpp
     src/sandbox/EnvironmentMaps.cpp src/sandbox/MaterialBindings.cpp src/sandbox/SceneGpu.cpp src/sandbox/ExperimentPass.cpp src/sandbox/PassBindings.cpp
     src/sandbox/PassDescriptors.cpp src/sandbox/GpuResources.cpp src/sandbox/Render2DPass.cpp
     src/sandbox/GraphicsPipeline.cpp src/sandbox/GltfMaterials.cpp src/sandbox/MeshLoader.cpp src/sandbox/MeshUpload.cpp
@@ -199,10 +199,18 @@ if(BUILD_TESTING)
     add_executable(virtualSandbox_neural_tests tests/neural_tests.cpp)
     target_link_libraries(virtualSandbox_neural_tests PRIVATE vsb_manifest vsb_project vsb_telemetry)
     target_compile_definitions(virtualSandbox_neural_tests PRIVATE
-        VSB_MODEL="${CMAKE_CURRENT_SOURCE_DIR}/experiments/neural_sdf_train/initial.vsbnn")
-    foreach(check format reference assets metrics)
+        VSB_MODEL="${CMAKE_CURRENT_SOURCE_DIR}/tests/initial_v1.vsbnn")
+    foreach(check format reference assets metrics v2)
         add_test(NAME virtualSandbox_neural_${check} COMMAND virtualSandbox_neural_tests ${check})
     endforeach()
+    add_executable(virtualSandbox_gradient_reference tests/neural_reference.cpp)
+    target_compile_features(virtualSandbox_gradient_reference PRIVATE cxx_std_20)
+    if(Python3_Interpreter_FOUND)
+        foreach(mode data combined layout)
+            add_test(NAME virtualSandbox_neural_gpu_${mode} COMMAND "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/neural_gpu.py" "$<TARGET_FILE:virtualSandbox>" ${mode})
+        endforeach()
+    endif()
     add_executable(virtualSandbox_pbr_tests tests/pbr_tests.cpp)
     target_link_libraries(virtualSandbox_pbr_tests PRIVATE vsb_manifest)
     add_test(NAME virtualSandbox_pbr_tests COMMAND virtualSandbox_pbr_tests)

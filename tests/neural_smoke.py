@@ -1,5 +1,8 @@
 """Exercise the real Slang network, checking raw outputs on GPU with a test-only pass."""
 import json
+import math
+import zlib
+from neural_gpu import reference
 from pathlib import Path
 import shutil
 import subprocess
@@ -102,15 +105,18 @@ def headless(exe, out):
                 print("GPU max absolute error",audit["max"],"reset mismatches",audit["min"])
                 assert not call("load_experiment",path=str(SOURCE / "experiment.toml"))["shader_errors"]
                 graph = call("get_render_graph",limit=16)
-                assert graph["pass_count"] == 10 and graph["barriers"]["buffer"] > 0
+                assert graph["pass_count"] == 11 and graph["barriers"]["buffer"] > 0
                 def run():
                     trajectory = []
-                    for step in (0,1,4,16,64,128,256):
+                    for step in (0,1,4,16,64,128,256,512,1024):
                         if step:
                             result = call("step_and_capture",frames=step-trajectory[-1]["step"])
                             assert not result["validation_errors"]
                         m = call("get_neural_metrics")
                         assert m["step"] == step and m["nan_inf_count"] == 0 and m["min"] < m["max"], m
+                        assert m["has_nan_inf"] is False and m["loss"] == m["total_loss"]
+                        assert m["mean_eikonal_abs_err"] == m["mean_eikonal_err"]
+                        assert all(math.isfinite(v) for v in m.values())
                         assert m == call("get_neural_metrics")
                         trajectory.append(m)
                     assert trajectory[-1]["loss"] < trajectory[0]["loss"] * .25
@@ -119,6 +125,17 @@ def headless(exe, out):
                 print(json.dumps(curve,indent=2))
                 assert not call("reload_experiment",reload_assets=True)["shader_errors"]
                 assert run() == curve
+                assert not call("reload_experiment",reload_assets=True)["shader_errors"]
+                edit = call("set_params", **{"pass":"objective", "values":{"lambda_eikonal":0.0}})
+                assert not edit["invalid"], edit
+                control = run()
+                for key in ("data_loss","eikonal_loss"):
+                    assert sum(m[key] for m in curve[-3:]) < sum(m[key] for m in curve[:3])
+                assert abs(curve[-1]["mean_grad_norm"]-1) < .05
+                assert curve[-1]["mean_eikonal_err"] < min(.05,control[-1]["mean_eikonal_err"])
+                assert control[-1]["loss"] == control[-1]["data_loss"]
+                print("Control",control[-1])
+                (out / "control.json").write_text(json.dumps(control,indent=2))
                 assert not call("get_gpu_timings")["validation_errors"]
                 (out / "curve.json").write_text(json.dumps(curve,indent=2))
             finally:
@@ -126,8 +143,33 @@ def headless(exe, out):
                 proc.wait(timeout=15)
             assert proc.returncode == 0
         validation_log(log)
+        manifest = checked.parent / "experiment.toml"
+        original = (SOURCE / "experiment.toml").read_text()
+        dense = []
+        for i, weight in enumerate((.1,.1,0.0)):
+            manifest.write_text(original.replace("lambda_eikonal = 0.1", f"lambda_eikonal = {weight}"))
+            model = out / f"trained {i}.vsbnn"
+            log = out / f"export{i}.log"
+            with log.open("w") as stderr:
+                subprocess.run([exe,"--headless","--run",manifest,"--frames","1024","--quiet",
+                                "--save-model",model], check=True, stderr=stderr, env=validation_env())
+            validation_log(log)
+            data = model.read_bytes()
+            assert data[:8] == b"VSBN\x02\0\0\0"
+            assert int.from_bytes(data[96:100],"little")==zlib.crc32(data[:96]+bytes(4)+data[100:])
+            if i==1:
+                assert data == (out / "trained 0.vsbnn").read_bytes()
+            values = list(map(float,reference(exe, model, "dense").split()))
+            assert all(map(math.isfinite,values))
+            dense.append(values)
+        print("Dense 128x128",dense)
+        assert dense[0]==dense[1] and abs(dense[0][2]-1)<.05 and dense[0][3]<min(.05,dense[2][3])
+        shutil.copyfile(out / "trained 0.vsbnn", manifest.parent / "initial.vsbnn")
+        manifest.write_text(original.replace("learning_rate = 0.01","learning_rate = 0.0"))
+        reloaded = render(exe,out,"reloaded",manifest,(697,456),1)
     for i in range(2):
-        rows = render(exe,out,"trained"+str(i),SOURCE/"experiment.toml",(697,456),256,True)
+        rows = render(exe,out,"trained"+str(i),SOURCE/"experiment.toml",(697,456),1024,True)
+        assert rows == reloaded
         if i: assert rows == pixels(out/"trained0.png")[2]
     events = sorted((out / "telemetry").glob("*.jsonl"),key=lambda f:f.stat().st_mtime_ns)
     batches = []
@@ -137,13 +179,13 @@ def headless(exe, out):
         assert all(gpu["passes_ms"][name] > 0 for name in ("forward","backward","optimizer","render"))
         m = gpu["neural"]
         assert m["loss_initial"] == curve[0]["loss"] and m["loss_final"] == curve[-1]["loss"]
-        assert m["steps"] == 256 and m["nan_inf_count"] == 0 and isinstance(m["cooperative_matrix"],bool)
+        assert m["steps"] == 1024 and m["nan_inf_count"] == 0 and isinstance(m["cooperative_matrix"],bool)
         batches.append(m)
     assert batches[0] == batches[1]
     print("Identical continuous runs, clean SyncVal",events[-1],gpu)
 
 
 if __name__ == "__main__":
-    output = ROOT / "build/phase4-neural"
+    output = ROOT / "build/phase6a-neural" / Path(sys.argv[1]).resolve().parent.name
     output.mkdir(parents=True,exist_ok=True)
     headless(Path(sys.argv[1]).resolve(),output)

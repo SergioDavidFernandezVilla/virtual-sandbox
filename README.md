@@ -88,7 +88,7 @@ flowchart LR
 - RenderGraph uses a stable topological sort. Its planner tracks reads, writes and image layouts across frames and generates Synchronization2 barriers. Vulkan synchronization validation (SyncVal) checks these transitions in Debug and Release. Dynamic rendering supports multiple attachments and reverse-Z depth.
 - **3D** loads glTF 2.0 assets for forward HDR PBR with directional D32 shadows and PCF, image-based lighting with irradiance and a BRDF LUT, HDR bloom and ACES tone mapping.
 - **2D** batches instanced sprites and SDF shapes and can composite textures produced by compute.
-- **Neural SDF** trains a 2D model deterministically on the GPU from `.vsbnn` weights. Slang `[Differentiable]` functions and `bwd_diff` supply derivatives. Fixed-order `groupshared` reductions feed Adam. `NeuralReadback` transfers a 32-byte metrics summary. The runtime requires no Python. Start Play to train or use `--headless --frames 256`.
+- **Neural SDF** trains a 2D model deterministically on the GPU from `.vsbnn` weights. Slang `[Differentiable]` functions and `bwd_diff` supply derivatives. Fixed-order `groupshared` reductions feed Adam. `NeuralReadback` transfers a 64-byte summary of data loss, Eikonal loss and gradient statistics. The runtime requires no Python. Start Play to train or use `--headless --frames 1024 --save-model trained.vsbnn`.
 - SPIR-V reflection binds parameters and resources so shaders can be iterated without rebuilding the C++ executable.
 - Reload builds a candidate and preserves compatible parameters. A compilation failure leaves the last valid experiment active. The engine waits for the GPU before replacing resources that may still be in use.
 - The main thread handles editor actions and MCP mutations. This simplifies state ownership, though a long operation can delay subsequent requests.
@@ -132,7 +132,7 @@ python -B scripts/sync_arch_skill.py --check
 git diff --check
 ```
 
-CTest registers 42 tests per configuration, including CPU checks, real RML and RCSS document tests, MCP jobs and Vulkan render smoke tests. Run the five MCP scripts above for each executable. They require Python 3, PowerShell 7, Vulkan and loopback access.
+CTest registers 46 tests per configuration, including CPU checks, real RML and RCSS document tests, MCP jobs and Vulkan render smoke tests. Run the five MCP scripts above for each executable. They require Python 3, PowerShell 7, Vulkan and loopback access.
 
 For full GPU and interactive coverage use a visible Windows desktop at 100% scaling. Run these commands for each build with the matching `$exe` and a separate output directory.
 

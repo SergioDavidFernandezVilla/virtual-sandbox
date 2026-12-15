@@ -31,8 +31,21 @@ def exercise(win, client, assets, out, neural):
 
     def metrics():
         result = call("get_neural_metrics")
-        assert result["nan_inf_count"]==0
+        assert result["nan_inf_count"]==0 and result["has_nan_inf"] is False
         return result
+
+    def converged():
+        # Debug under DOM inspection can take more than 20 seconds for 1024 steps.
+        memory = []
+        def ready(m):
+            if m["step"] >= 256:
+                memory.append(win.dom()["vram"])
+            return (m["step"] >= 1024 and m["mean_eikonal_err"] < .05
+                    and abs(m["mean_grad_norm"] - 1) < .05)
+        wait(metrics, ready, timeout=75)
+        if memory and all(memory):
+            print("Neural Play VRAM bytes from step 256", min(memory), max(memory), flush=True)
+            assert max(memory) - min(memory) <= 16 * 1024 * 1024
 
     def cycle(capture=False):
         initial = metrics()
@@ -45,7 +58,10 @@ def exercise(win, client, assets, out, neural):
         if capture:
             assert not win.dom()["viewport"]["overlays"]
             wait(lambda: win.node("loss-sparkline")["text"], lambda s: int(s.split()[-2]) > 12)
-            assert "MSE" in win.node("profiler-metrics")["text"]
+            converged()
+            panel = win.node("profiler-metrics")
+            assert panel["visible"] and all(label in panel["text"] for label in
+                                            ("Total", "Data MSE", "Eikonal", "Mean |grad|", "Error"))
             shot("editor-trained", False)
             win.target("field")
             shot("editor-field", True)
@@ -86,6 +102,20 @@ def exercise(win, client, assets, out, neural):
     win.click("tab-profiler")
     wait(state, lambda s: s["resolution"] == win.node("viewport-image")["rect"][2:])
     cycle(True)
+    result = call("set_params", **{"pass":"render", "values":{"view_mode":1}})
+    assert not result["invalid"], result
+    win.click("btn-play")
+    converged()
+    shot("editor-error",False)
+    x,y,w,h = win.node("viewport-image")["rect"]
+    rows = pixels(out / "editor-error.png")[2]
+    # The map blanks the extrapolated margins and highlights the medial singularity.
+    margin = rows[y+h//2][4*(x+8):4*(x+8)+3]
+    assert w > h and all(abs(v-t) <= 2 for v,t in zip(margin,(15,19,26)))
+    assert any(row[4*col] > 220 and row[4*col+1] < 120
+               for row in rows[y:y+h:4] for col in range(x,x+w,4))
+    win.click("btn-stop")
+    wait(metrics, lambda m: m["step"]==0)
     assert not call("load_experiment",path=str(manifest))["shader_errors"]
     wait(win.dom, lambda d: Path(d["path"]) == manifest)
     for _ in range(3):

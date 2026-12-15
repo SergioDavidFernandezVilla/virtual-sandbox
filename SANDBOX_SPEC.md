@@ -97,11 +97,30 @@ spheres = { init_file = "assets/spheres.bin", stride = 32 }
 - Use `buffer.data.length()` in GLSL or `GetDimensions()` in Slang. You can also pass `count` in `Params`. The `Globals` layout stays the same.
 - Reload reuses textures and GPU contents of file-backed SSBOs when their path, settings, size, and modification time match. `reset_sim` restores the initial contents and runs `once` passes again. Windowed mode also watches texture and initialization files.
 
-### Neural SDF training and VSBN v1
+### Neural SDF training and VSBN v2
 
-Run `virtualSandbox --run experiments/neural_sdf_train/experiment.toml --headless --frames 256 --out trained.png --telemetry-dir telemetry` with the Vulkan SDK's `slangc`. In the editor, select Play to train, Pause to inspect a stable field, Step +1 to update once and Stop to return to the initial weights. The Inspector exposes `optimizer.learning_rate` and `render.spacing`. Choose `View: field` for signed R32F mapped to gray with zero at 0.5, or `final` for isolines. The outer margins continue the boundary value radially beyond the training square.
+Run `virtualSandbox --run experiments/neural_sdf_train/experiment.toml --headless --frames 1024 --save-model trained.vsbnn --out trained.png --telemetry-dir telemetry` with the Vulkan SDK's `slangc`. In the editor, select Play to train, Pause to inspect a stable field, Step +1 to update once and Stop to return to the initial weights. Set parameters in Edit through the Inspector or MCP `set_params`. The defaults are `objective.lambda_eikonal = 0.1` (0–1), `objective.eikonal_eps = 0.0078125` (spatial step h, clamped to 1/1024…1/32), `optimizer.learning_rate = 0.01` (0–0.1) and `render.spacing = 0.105` (minimum 0.02). Set `render.view_mode` to 0 for isolines or 1 for the spatial error map. The map uses pixel differences scaled to world units, centered inside the image and one-sided at edges. Dark blue indicates zero error, turquoise 0.05 and orange at least 0.15. Blank margins are outside the domain. Choose `View: field` for signed R32F mapped to gray with zero at 0.5, or `final` for isolines. The outer margins continue the boundary value radially beyond the training square.
 
-Use `init_file = "initial.vsbnn", stride = 4` for little-endian VSBN files. All offsets count bytes. The complete file is accessible as a std430 array of 32-bit words, including the header. The loader validates the following layout before staging.
+Use `init_file = "initial.vsbnn", stride = 4` for little-endian VSBN files. All offsets count bytes. The loader validates the version and bounds before decoding. Version 2 has a fixed 128-byte header. All scalar fields are u32 unless indicated.
+
+| Byte offsets | VSBN v2 field |
+|---|---|
+| 0, 4, 8 | ASCII `VSBN`, version 2, header length 128 |
+| 12, 16, 20 | `spatial_dim` 2 or 3, `fourier_bands` 0–8, `activation_id` 0–3 shared by hidden layers |
+| 24, 28 | `weight_dtype` 1 for IEEE FP32 or 2 for IEEE FP16, `layer_count` L from 1 to 8 |
+| 32–67 | Nine widths, starting with spatial_dim × (1 + 2 × bands), followed by L output widths. Unused entries are zero. The last layer is linear. A single layer requires activation 0. |
+| 68–79, 80–91 | AABB minimum and maximum, each three finite FP32 coordinates with min < max on active axes. In 2D both Z coordinates are positive zero. |
+| 92, 96 | Exact payload size in bytes, CRC-32/ISO-HDLC of the complete file with bytes 96–99 zeroed. Reflected polynomial 0xedb88320, initial and final XOR 0xffffffff. |
+| 100–127 | Reserved zero bytes |
+| 128 onward | Contiguous dense layers. Each has one row per output followed by a single bias vector. Pad each row and vector separately with zeros to a multiple of 16 bytes. |
+
+For a layer a→b with element size s, consume b × align16(a × s) + align16(b × s) bytes. Conversion to FP16 rounds ties to even and rejects overflow. Training accepts only the XY profile below with domain [−1,1]². The format can store 3D metadata. GPU staging expands FP16 and generates the same FP32 descriptors as v1. The serialized CRC never enters the mutable weight buffer.
+
+`--save-model <file.vsbnn>` exports the final FP32 weights of a headless `--run` batch to a separate path. The export omits Adam state and step. Load it through `weights.init_file` to start from those predictions with zero moments. Headless MCP reads the current weights through evaluation without exporting them.
+
+#### VSBN v1 compatibility
+
+The v1 file remains readable and is also the canonical GPU layout. Offsets below refer to the FP32 representation.
 
 | Offset | Contents |
 |---|---|
@@ -114,7 +133,20 @@ Use `init_file = "initial.vsbnn", stride = 4` for little-endian VSBN files. All 
 
 Widths must be 1–128 and adjacent layers must agree. Keep raw inputs first, then append sine and cosine per axis for each frequency π·2^k with k starting at zero. The first layer consumes raw width × (1 + 2 × bands). Activation IDs are 0 linear, 1 ReLU, 2 SiLU and 3 sine in radians. Nonfinite values, gaps and trailing bytes are invalid. For generic XY inference call `inferXY` in [neural_mlp.slang](shaders/lib/neural_mlp.slang) from all lanes with a valid output index, uniform model and group size.
 
-The top-level `neural_sdf = true` profile uses the [example buffer sizes and bindings](experiments/neural_sdf_train/experiment.toml), two Fourier bands, a 10→16→16→1 SiLU network with linear output and a full-size R32F field. Mark only training compute passes with `training = true`. They run once per advancing frame, including headless jobs. Evaluation, summary and rendering can refresh in Edit and Paused. Loading via headless MCP evaluates step zero. The 256 fixed training points are centers of a 16×16 grid in [-1,1]². The target is a circle centered at (0.13, −0.09) with radius 0.56.
+The top-level `neural_sdf = true` profile uses the [example buffer sizes and bindings](experiments/neural_sdf_train/experiment.toml), two Fourier bands, a 10→16→16→1 SiLU network with linear output and a full-size R32F field. Mark only training compute passes with `training = true`. They run once per advancing frame, including headless jobs. Evaluation, summary and rendering can refresh in Edit and Paused. Loading via headless MCP evaluates step zero. Data MSE D covers 256 centers of a 16×16 grid in [−1,1]² plus 64 points on the zero contour of the circle centered at (0.13, −0.09) with radius 0.56. The Eikonal penalty E averages (n−1)² over 256 stratified points within [−1+h,1−h]². The first step and evaluation use cell centers. Subsequent training steps jitter each cell using a deterministic integer hash seeded with 6 and indexed by step and axis. For each axis i, gᵢ = (f(x+h eᵢ) − f(x−h eᵢ))/(2h) and n = sqrt(dot(g,g)+1e−8). Total loss is D + lambda_eikonal × E. Evaluation always reports both components, including for a zero coefficient.
+
+#### NeuralReadback
+
+The 64-byte `summary` is a std430 array of 16 words with 16-byte host alignment. All loss and norm fields use FP32 bits. Evaluation follows Adam and the parameter gradient precedes that update. The readback describes the visible step, including step zero.
+
+| Byte offsets | Fields |
+|---|---|
+| 0, 4, 8 | u32 step, total_loss (also loss), parameter grad_norm |
+| 12, 16, 20, 24, 28 | field min, max, u32 nan_count and inf_count, initial total loss |
+| 32, 36, 40, 44 | data_loss, eikonal_loss, mean_grad_norm, mean_eikonal_err (mean absolute deviation from 1) |
+| 48, 52–63 | u32 has_nan_inf (0/1), three reserved zero words |
+
+The profiler uses a rolling logarithmic plot of up to 2048 total loss samples. The spatial norm and error use fixed evaluation points, independently of the viewport resolution.
 
 ## Compute passes
 
@@ -360,7 +392,7 @@ After `tools/list`, call `tools/call` with `params: {"name":"…","arguments":{�
 | `set_params` | `{"pass":"draw_mesh","values":{"roughness":0.75}}` → `applied` and `invalid`. Valid entries are applied even if other entries fail. |
 | `set_camera` | `{"pos":[0,2,5],"target":[0,0,0],"fov":55,"mode":"orbit"}` → updated camera. All fields are optional. |
 | `step_and_capture` | `{"frames":3,"out":"build/m4_mcp.png","reset_sim":false}` → frame counter, PNG, GPU timings, and diagnostics. `frames` defaults to 1 and `out` is optional. |
-| `get_neural_metrics` | `{}` → `step`, post-update `loss`, preceding gradient L2 norm `grad_norm`, field `min` and `max`, `nan_count`, `inf_count` and `nan_inf_count`. Read-only in Edit, Play, Paused and headless. Returns `no_neural_model` outside the profile. |
+| `get_neural_metrics` | `{}` → `step`, post-update `loss`, preceding gradient L2 norm `grad_norm`, field `min` and `max`, `nan_count`, `inf_count` and `nan_inf_count`. Adds `total_loss` (same as `loss`), `data_loss`, `eikonal_loss`, `mean_grad_norm`, `mean_eikonal_err`, its alias `mean_eikonal_abs_err` and boolean `has_nan_inf`. Read-only in Edit, Play, Paused and headless. Returns `no_neural_model` outside the profile. |
 | `get_gpu_timings` | `{}` → `last` and `avg_30` with total and per-pass timings in ms, plus `samples` in the measurement window. |
 | `get_render_graph` | `{}` → active generation, initial frame pass order, resources and barrier counts. Use `verbose: true` for individual barriers. |
 | `scene_command` | `{"ops":[{"op":"create","parent":"object","mesh":"cube"}]}` → `created`, `dirty`, `undo_depth`, and `redo_depth`. |

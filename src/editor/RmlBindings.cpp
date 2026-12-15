@@ -191,6 +191,16 @@ std::vector<Field> RmlEditor::bindings(const Edit *change) {
                     f.low = 0;
                     f.high = .1;
                 }
+                if (experiment.neural() && member.name == "lambda_eikonal") {
+                    f.step = .001;
+                    f.low = 0;
+                    f.high = 1;
+                }
+                if (experiment.neural() && member.name == "eikonal_eps") {
+                    f.step = 1.0 / 4096;
+                    f.low = 1.0 / 1024;
+                    f.high = 1.0 / 32;
+                }
                 if (experiment.neural() && member.name == "spacing") {
                     f.step = .001;
                     f.low = .02;
@@ -199,6 +209,8 @@ std::vector<Field> RmlEditor::bindings(const Edit *change) {
             } else if (auto integer = std::get_if<std::int64_t>(&old)) {
                 f.value[0] = double(*integer);
                 f.step = 1;
+                if (experiment.neural() && member.name == "view_mode")
+                    f.high = 1;
                 if (member.kind == ParamKind::unsignedInteger)
                     f.low = 0;
             } else if (auto flag = std::get_if<bool>(&old)) {

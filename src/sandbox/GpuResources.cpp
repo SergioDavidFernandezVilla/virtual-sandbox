@@ -140,6 +140,8 @@ GpuResources::GpuResources(const VulkanContext& gpu, const Manifest& manifest, c
                 if (manifest.neuralSdf && name == "weights" &&
                     (!buffer.binary->model || !buffer.binary->model->supportsSdfTraining()))
                     throw std::runtime_error("Expected Fourier XY 10-16-16-1 SiLU VSBN model");
+                buffer.bytes = buffer.binary->gpuBytes;
+                buffer.count = static_cast<std::uint32_t>(buffer.bytes / spec.stride);
                 buffer.handle = buffer.binary->deviceBuffer;
             } catch (const std::exception& error) {
                 throw ExperimentError({displayPath(manifest.path), spec.line,
