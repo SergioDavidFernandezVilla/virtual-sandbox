@@ -244,13 +244,14 @@ void Engine::run(ControlQueue* control, const TcpControlServer* listener, const 
     if (profile)
         profile->save(profilePath);
     if (!options_.saveModel.empty() && report_.ok())
-        sandbox.experiment().saveModel(options_.saveModel);
+        sandbox.experiment().saveModel(options_.saveModel, options_.modelDtype == 2 ? 2u : 1u);
     flushViewportMetrics();
     if (report_.telemetry && options_.headless && !cliHostMs.empty()) {
         report_.telemetry->modelFrame({}, report_.experiment, report_.ok());
         report_.telemetry->renderBatch({}, {}, report_.experiment, static_cast<std::uint32_t>(report_.frames),
             options_.frames, report_.ok() ? "completed" : "failed", cliGpu, cliHostMs, cliGpuMs, gpu.memoryBudget(),
-            sandbox.active() ? sandbox.experiment().metrics : std::nullopt, gpu.cooperativeMatrix);
+            sandbox.active() ? sandbox.experiment().metrics : std::nullopt, gpu.cooperativeMatrix,
+            sandbox.active() && sandbox.experiment().metrics ? sandbox.experiment().metrics->step : 0u);
     }
 }
 }

@@ -1,4 +1,5 @@
 #include "sandbox/GpuResources.hpp"
+#include "sandbox/NeuralSamples.hpp"
 #include "rhi/RenderGraphExecutor.hpp"
 #include <algorithm>
 #include <cmath>
@@ -138,8 +139,9 @@ GpuResources::GpuResources(const VulkanContext& gpu, const Manifest& manifest, c
                 if (!buffer.binary)
                     buffer.binary = std::make_shared<BinaryBuffer>(gpu, std::move(file), spec.stride);
                 if (manifest.neuralSdf && name == "weights" &&
-                    (!buffer.binary->model || !buffer.binary->model->supportsSdfTraining()))
-                    throw std::runtime_error("Expected Fourier XY 10-16-16-1 SiLU VSBN model");
+                    (!buffer.binary->model || !(manifest.neural3D ?
+                        buffer.binary->model->supportsSdf3D() : buffer.binary->model->supportsSdfTraining())))
+                    throw std::runtime_error(manifest.neural3D ? "Expected XYZ 27-32-32-1 SiLU VSBN" : "Expected Fourier XY 10-16-16-1 SiLU VSBN model");
                 buffer.bytes = buffer.binary->gpuBytes;
                 buffer.count = static_cast<std::uint32_t>(buffer.bytes / spec.stride);
                 buffer.handle = buffer.binary->deviceBuffer;
@@ -162,11 +164,22 @@ GpuResources::GpuResources(const VulkanContext& gpu, const Manifest& manifest, c
             create.usage |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
         VmaAllocationCreateInfo memory{};
         memory.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        const bool dataset = manifest.neural3D && name == "dataset";
+        if (dataset) {
+            buffer.zero = false;
+            memory.usage = VMA_MEMORY_USAGE_AUTO;
+            memory.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
+        }
         VmaAllocation allocation = nullptr;
         VK_CHECK(vmaCreateBuffer(gpu.allocator, &create, &memory, &buffer.handle, &allocation, nullptr));
         cleanup_.push([allocator = gpu.allocator, handle = buffer.handle, allocation] {
             vmaDestroyBuffer(allocator, handle, allocation);
         });
+        if (dataset) {
+            const auto data = neuralSamples(manifest.neuralMesh);
+            if (data.size()*sizeof(data.front()) != buffer.bytes) throw std::runtime_error("Invalid dataset size");
+            VK_CHECK(vmaCopyMemoryToAllocation(gpu.allocator,data.data(),allocation,0,buffer.bytes));
+        }
     }
 }
 

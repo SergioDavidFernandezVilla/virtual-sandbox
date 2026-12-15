@@ -51,6 +51,7 @@ std::optional<CaptureResult> EngineControl::renderJob(const RenderJobs::Work& wo
     const auto frame = work.info.completed;
     if (frame == 0) {
         previousJob_ = work.info.id;
+        jobStartStep_ = !work.request.capture.resetSim && experiment.metrics ? experiment.metrics->step : 0;
         jobHostMs_.clear();
         jobGpuMs_.clear();
         for (const auto& step : work.request.sweep) {
@@ -120,7 +121,8 @@ void EngineControl::finishedJob(const RenderJobs::Work& work) {
             work.info.state == JobState::cancelled ? "cancelled" : "failed", gpu,
         hadFrames ? jobHostMs_ : std::vector<double>{}, hadFrames ? jobGpuMs_ : std::vector<double>{}, gpu_.memoryBudget(),
         hadFrames && runtime_.active() && work.generation == runtime_.generation() ? runtime_.experiment().metrics : std::nullopt,
-        gpu_.cooperativeMatrix);
+        gpu_.cooperativeMatrix, hadFrames && runtime_.active() && work.generation == runtime_.generation() &&
+            runtime_.experiment().metrics ? runtime_.experiment().metrics->step - jobStartStep_ : 0u);
 }
 
 void EngineControl::observe(const ControlCommand& command, const ControlReply& reply) {

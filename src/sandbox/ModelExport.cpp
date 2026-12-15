@@ -3,7 +3,7 @@
 #include <fstream>
 
 namespace vsb {
-void Experiment::saveModel(const std::filesystem::path& destination) const {
+void Experiment::saveModel(const std::filesystem::path& destination, unsigned dtype) const {
     if (!neural() || !metrics || metrics->hasNanInf)
         throw std::runtime_error("Cannot export an absent or nonfinite neural model");
     const auto& weights = resources_.buffers.at("weights");
@@ -51,7 +51,7 @@ void Experiment::saveModel(const std::filesystem::path& destination) const {
     frame.wait();
     VK_CHECK(vmaInvalidateAllocation(gpu_.allocator, memory, 0, weights.bytes));
     auto metadata = *weights.binary->model;
-    metadata.dtype = 1;
+    metadata.dtype = dtype;
     const auto bytes = encodeModel({static_cast<const std::byte*>(mapped.pMappedData), weights.bytes}, metadata);
     std::ofstream output(destination, std::ios::binary);
     output.exceptions(std::ios::failbit | std::ios::badbit);

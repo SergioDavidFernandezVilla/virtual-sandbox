@@ -98,7 +98,7 @@ add_library(vsb_experiment STATIC
     src/sandbox/Experiment.cpp src/sandbox/ModelExport.cpp src/sandbox/SandboxRuntime.cpp src/sandbox/SandboxPlayback.cpp
     src/sandbox/EnvironmentMaps.cpp src/sandbox/MaterialBindings.cpp src/sandbox/SceneGpu.cpp src/sandbox/ExperimentPass.cpp src/sandbox/PassBindings.cpp
     src/sandbox/PassDescriptors.cpp src/sandbox/GpuResources.cpp src/sandbox/Render2DPass.cpp
-    src/sandbox/GraphicsPipeline.cpp src/sandbox/GltfMaterials.cpp src/sandbox/MeshLoader.cpp src/sandbox/MeshUpload.cpp
+    src/sandbox/GraphicsPipeline.cpp src/sandbox/GltfMaterials.cpp src/sandbox/NeuralSamples.cpp src/sandbox/MeshLoader.cpp src/sandbox/MeshUpload.cpp
     src/sandbox/AssetUpload.cpp src/sandbox/TextureLoader.cpp src/sandbox/AssetBindings.cpp)
 target_compile_definitions(vsb_experiment PUBLIC VK_NO_PROTOTYPES)
 target_compile_definitions(vsb_experiment PRIVATE VSB_RENDER_2D_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/sandbox")
@@ -203,9 +203,17 @@ if(BUILD_TESTING)
     foreach(check format reference assets metrics v2)
         add_test(NAME virtualSandbox_neural_${check} COMMAND virtualSandbox_neural_tests ${check})
     endforeach()
+    add_executable(virtualSandbox_3d_reference tests/neural_3d_reference.cpp)
+    target_link_libraries(virtualSandbox_3d_reference PRIVATE vsb_experiment)
+    add_test(NAME virtualSandbox_3d_samples COMMAND virtualSandbox_3d_reference samples
+        "${CMAKE_CURRENT_SOURCE_DIR}/experiments/gltf_viewer/cube.gltf")
     add_executable(virtualSandbox_gradient_reference tests/neural_reference.cpp)
     target_compile_features(virtualSandbox_gradient_reference PRIVATE cxx_std_20)
     if(Python3_Interpreter_FOUND)
+        foreach(mode data combined steps precision)
+            add_test(NAME virtualSandbox_3d_${mode} COMMAND "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/neural_3d_smoke.py" "$<TARGET_FILE:virtualSandbox>" ${mode})
+        endforeach()
         foreach(mode data combined layout)
             add_test(NAME virtualSandbox_neural_gpu_${mode} COMMAND "${Python3_EXECUTABLE}" -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/neural_gpu.py" "$<TARGET_FILE:virtualSandbox>" ${mode})

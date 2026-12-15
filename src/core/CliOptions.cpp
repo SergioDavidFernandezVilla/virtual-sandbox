@@ -115,6 +115,11 @@ void parseCli(int argc, char** argv, CliOptions& options) {
             options.height = positive(value(), flag, std::numeric_limits<int>::max());
             options.heightSpecified = true;
         }
+        else if (flag == "--model-dtype") {
+            const auto type = value();
+            if (type != "fp32" && type != "fp16") throw std::runtime_error("Expected fp32 or fp16");
+            options.modelDtype = type == "fp16" ? 2u : 1u;
+        }
         else if (flag == "--save-model")
             options.saveModel = pathFromText(value());
         else if (flag == "--out")
@@ -130,6 +135,7 @@ void parseCli(int argc, char** argv, CliOptions& options) {
         throw std::runtime_error("--mcp, --listen and --mcp-attach are mutually exclusive");
     if (options.fallbackHeadless && !options.attach)
         throw std::runtime_error("--fallback-headless requires --mcp-attach");
+    if (options.modelDtype && options.saveModel.empty()) throw std::runtime_error("--model-dtype requires --save-model");
     if (!options.saveModel.empty() && (!options.headless || options.experiment.empty() || options.mcp ||
         options.listen || options.attach || options.saveModel.extension() != ".vsbnn"))
         throw std::runtime_error("--save-model requires --headless --run and a .vsbnn destination");

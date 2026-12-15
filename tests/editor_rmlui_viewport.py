@@ -38,11 +38,13 @@ def exercise(win, client, assets, out, neural):
         win.click("menu-file")
         win.click("file-hub")
         wait(lambda: win.dom()["hub"], bool)
-        if name == "render_2d_smoke":
-            win.click("hub-search")
-            win.key(ord("2"))
-            win.key(ord("D"))
-            wait(lambda: win.node("hub-results")["text"], lambda text: "pbr_showcase" not in text)
+        # Filter before clicking. The additional XYZ experiment moves PBR below the list clip.
+        win.click("hub-search")
+        ctrl(win, "A")
+        for key in ("2D" if name == "render_2d_smoke" else "PBR"):
+            win.key(ord(key))
+        wait(lambda: win.node("hub-results")["text"],
+             lambda text: name in text and "ecs_scene" not in text)
         entry = next(k for k, v in win.dom()["elements"].items()
                      if k.startswith("entry-") and name in v["text"])
         win.click(entry)

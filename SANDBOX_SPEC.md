@@ -116,7 +116,7 @@ Use `init_file = "initial.vsbnn", stride = 4` for little-endian VSBN files. All 
 
 For a layer a→b with element size s, consume b × align16(a × s) + align16(b × s) bytes. Conversion to FP16 rounds ties to even and rejects overflow. Training accepts only the XY profile below with domain [−1,1]². The format can store 3D metadata. GPU staging expands FP16 and generates the same FP32 descriptors as v1. The serialized CRC never enters the mutable weight buffer.
 
-`--save-model <file.vsbnn>` exports the final FP32 weights of a headless `--run` batch to a separate path. The export omits Adam state and step. Load it through `weights.init_file` to start from those predictions with zero moments. Headless MCP reads the current weights through evaluation without exporting them.
+`--save-model <file.vsbnn>` exports the final weights in FP32 by default or FP16 with `--model-dtype fp16` of a headless `--run` batch to a separate path. The export omits Adam state and step. Load it through `weights.init_file` to start from those predictions with zero moments. Headless MCP reads the current weights through evaluation without exporting them.
 
 #### VSBN v1 compatibility
 
@@ -134,6 +134,34 @@ The v1 file remains readable and is also the canonical GPU layout. Offsets below
 Widths must be 1–128 and adjacent layers must agree. Keep raw inputs first, then append sine and cosine per axis for each frequency π·2^k with k starting at zero. The first layer consumes raw width × (1 + 2 × bands). Activation IDs are 0 linear, 1 ReLU, 2 SiLU and 3 sine in radians. Nonfinite values, gaps and trailing bytes are invalid. For generic XY inference call `inferXY` in [neural_mlp.slang](shaders/lib/neural_mlp.slang) from all lanes with a valid output index, uniform model and group size.
 
 The top-level `neural_sdf = true` profile uses the [example buffer sizes and bindings](experiments/neural_sdf_train/experiment.toml), two Fourier bands, a 10→16→16→1 SiLU network with linear output and a full-size R32F field. Mark only training compute passes with `training = true`. They run once per advancing frame, including headless jobs. Evaluation, summary and rendering can refresh in Edit and Paused. Loading via headless MCP evaluates step zero. Data MSE D covers 256 centers of a 16×16 grid in [−1,1]² plus 64 points on the zero contour of the circle centered at (0.13, −0.09) with radius 0.56. The Eikonal penalty E averages (n−1)² over 256 stratified points within [−1+h,1−h]². The first step and evaluation use cell centers. Subsequent training steps jitter each cell using a deterministic integer hash seeded with 6 and indexed by step and axis. For each axis i, gᵢ = (f(x+h eᵢ) − f(x−h eᵢ))/(2h) and n = sqrt(dot(g,g)+1e−8). Total loss is D + lambda_eikonal × E. Evaluation always reports both components, including for a zero coefficient.
+
+#### 3D training
+
+The [XYZ example](experiments/neural_sdf_3d_train/experiment.toml) adds `[neural_3d]` to `neural_sdf = true`. Use `target = "csg"` for a hollow torus. For a closed triangle mesh replace that table with the following.
+
+```toml
+[neural_3d]
+target = "gltf"
+mesh = "../gltf_viewer/cube.gltf"
+```
+
+The domain is [−1,1]³. Analytic distance is max(q−0.29, 0.13−q) where q = hypot(hypot(x,z)−0.53,y). Mesh vertices use the loader's world transform, centering and a uniform scale to a longest side of 1.6. Use a consistently oriented watertight surface with matching seam positions. The sign comes from the magnitude of the sum of oriented solid angles divided by 4π. Values above 0.5 are inside. Open edges, repeated directed edges, degenerate triangles and nonfinite coordinates are rejected. Self-intersections are outside the supported input contract.
+
+Four Fourier bands append sin and cos per axis after XYZ at π, 2π, 4π and 8π. The 27 → 32 → 32 → 1 model uses two SiLU hidden layers and linear output. VSBN v2 stores spatial_dim 3, four active dimensions and five reserved zeros. FP16 affects disk precision only. `--model-dtype fp32|fp16` requires `--save-model`. Load either file via `weights.init_file` with fresh moments and step zero. Use zero learning rate to freeze predictions.
+
+Each update uses 64 surface samples, 128 near-surface samples and 64 volume samples plus 256 independent uniform Eikonal samples. A fixed evaluation batch follows the last update. For the four signed directions (+−−), (−−+), (−+−), (+++), g = Σ k f(x + h k)/(4h). The loss adds the data MSE to λ times the mean squared deviation of sqrt(g·g + 1e−8) from one. The reported mean Eikonal error is the mean absolute deviation. The existing 64-byte layout applies.
+
+| Inspector or MCP parameter | Default | Meaning |
+|---|---:|---|
+| objective.lambda_eikonal | 0.04 | λ in [0,1] |
+| objective.eikonal_eps | 0.0078125 | h in [1/1024,1/32] |
+| optimizer.learning_rate | 0.003 | Base rate in [0,0.1], scaled by min(1,8192/t) at update t ≥ 1 |
+| objective.steps_per_frame | 1 | Integer clamped to 1…8. Play, Step +1 and headless advance one frame of K updates |
+| objective.view_mode | 1 | 0 orbit preview, 1 SDF isolines at spacing 0.1, 2 absolute gradient error |
+| field.slice_axis | 1 | 0 X, 1 Y, 2 Z |
+| field.slice_pos | 0 | Coordinate in [−1,1] |
+
+Edit parameters before Play. A paused redraw leaves the weights unchanged. The diagnostic R32F field contains shading with −1 for a miss in mode 0, signed distance in mode 1 and gradient error in mode 2. The error map clamps centers to the stencil interior and uses the 2D color scale. The preview uses the existing camera and a bounded 64-iteration ray march in the cube. It writes no scene depth.
 
 #### NeuralReadback
 

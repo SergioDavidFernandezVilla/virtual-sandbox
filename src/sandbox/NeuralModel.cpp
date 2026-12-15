@@ -5,6 +5,11 @@
 #include <stdexcept>
 
 namespace vsb {
+bool NeuralModel::supportsSdf3D() const {
+    return lower == std::array{-1.f,-1.f,-1.f} && upper == std::array{1.f,1.f,1.f} && inputs == 3 && bands == 4 &&
+        layers == std::vector<DenseLayer>{{27,32,2,0}, {32,32,2,3712}, {32,1,0,7936}};
+}
+
 bool NeuralModel::supportsSdfTraining() const {
     return lower == std::array{-1.f,-1.f,0.f} && upper == std::array{1.f,1.f,0.f} && inputs == 2 && bands == 2 &&
         layers == std::vector<DenseLayer>{{10,16,2,0}, {16,16,2,832}, {16,1,0,1920}};

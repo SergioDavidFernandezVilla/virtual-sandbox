@@ -15,7 +15,7 @@ public:
                ShaderCompiler& compiler, Telemetry* telemetry = nullptr, bool picking = false);
 
     void record(std::size_t slot, VkCommandBuffer commands, float delta, bool headless, bool advance = true);
-    void saveModel(const std::filesystem::path& destination) const;
+    void saveModel(const std::filesystem::path& destination, unsigned dtype = 1) const;
     void preserve(const Experiment& previous);
     void prepareSprite(const VulkanContext& gpu, TextureCache& cache, const SceneDocument& document,
                        const Sprite2DComponent& sprite, bool force = false);
@@ -66,6 +66,7 @@ private:
     std::shared_ptr<EnvironmentMaps> environment_;
     bool environmentPending_ = false;
     GpuResources resources_;
+    bool neural3D_ = false;
     std::unique_ptr<NeuralReadback> readback_;
     rg::Graph graph_;
     rg::Planner planner_;
