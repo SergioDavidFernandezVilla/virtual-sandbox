@@ -2,6 +2,19 @@
 
 A C++20 engine for running Vulkan 1.3 experiments defined in TOML, shaders, and assets. Open an experiment in the editor to adjust parameters and edit scenes, or run the same pipeline headlessly to produce a PNG and a JSON report. MCP can also control a local session.
 
+## Documentation map
+
+| Goal | Guide |
+| --- | --- |
+| Install dependencies and render the first scene | [Windows quickstart](#windows-quickstart) |
+| Trace module boundaries and frame ownership | [Architecture](docs/ARCHITECTURE.md) |
+| Set up experiment manifests and call MCP tools | [Sandbox specification](SANDBOX_SPEC.md) |
+| Reproduce measurements and interpret their limits | [Benchmarks](docs/BENCHMARKS.md) |
+| Run the regression suite for the build you changed | [Tests and benchmarks](#tests-and-benchmarks) |
+
+Start with the headless smoke scene before trying the native editor or connecting
+MCP. Keep the PNG and JSON report together for a reproducible run.
+
 ## Windows quickstart
 
 Open **Developer PowerShell x64** for Visual Studio with a C++20 compiler, CMake 3.24 or later, and Ninja on `PATH`. Install the Vulkan SDK with `VK_LAYER_KHRONOS_validation`. The GPU must support Vulkan 1.3, dynamic rendering, Synchronization2, buffer device address, and descriptor indexing. The first configure downloads pinned dependencies from GitHub. Install `glslc` for GLSL and `slangc` for Slang, including the neural example. Both are needed for the full suite. Git supplies the tracked paths for the architecture map.
@@ -173,3 +186,15 @@ python tests/editor_rmlui_viewport.py $exe
 ```
 
 Window tests dispatch SDL events to RmlUi using DOM IDs, measured rectangles and acknowledged actions. They require no pointer positioning or foreground focus. The panels test runs both exact RGBA checks from an isolated executable directory without the UI module. [Benchmarks](docs/BENCHMARKS.md) records the Release baseline and the historical migration comparison.
+
+## Troubleshooting
+
+- A configure error before compilation usually needs the x64 Visual Studio
+  developer shell, CMake, Ninja, or access to fetch pinned dependencies.
+- A failed shader check needs the right compiler on PATH or under `VULKAN_SDK`.
+  Use GLSL and Slang checks separately to narrow down the issue.
+- A headless run can be verified from the JSON report without a desktop. The
+  interactive editor checks require a Windows desktop and should use the
+  documented display settings.
+- Keep benchmark claims tied to the matching scene, build configuration, GPU,
+  and captured report. See the benchmark guide for the exact measurement scope.
